@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   loadConfig,
+  loadConfigContent,
   validateConfig,
   enforceThresholds,
 } from "../src/threshold";
@@ -10,6 +11,7 @@ import {
   RuleValueSchema,
   FixturesSpecSchema,
   formatZodError,
+  findThresholdsAbove100Percent,
 } from "../src/config";
 import * as fs from "fs";
 
@@ -806,6 +808,225 @@ describe("RuleValueSchema directly validates supported and rejected policies", (
       "",
     ]) {
       expect(RuleValueSchema.safeParse(val).success).toBe(false);
+    }
+  });
+});
+
+describe("thresholds above 100% produce a non-blocking warning (#386)", () => {
+  it("lists every relative threshold that allows more than a 100% increase", () => {
+    const config = validateConfig({
+      thresholds: {
+        global: {
+          max_allowed_cpu_increase_pct: 150,
+          max_allowed_memory_increase_pct: 100.5,
+        },
+        functions: {
+          hello: {
+            cpu_instructions: "allow_150_percent_increase",
+            memory_bytes: 101,
+          },
+        },
+        aggregates: {
+          flow: { ledger_write_bytes: "allow_200_percent_increase" },
+        },
+      },
+      aggregates: {
+        flow: {
+          members: [{ function_name: "hello" }],
+          thresholds: { events_count: 1e3 },
+        },
+      },
+    });
+
+    expect(findThresholdsAbove100Percent(config)).toEqual([
+      { path: "thresholds.global.max_allowed_cpu_increase_pct", value: 150 },
+      {
+        path: "thresholds.global.max_allowed_memory_increase_pct",
+        value: 100.5,
+      },
+      {
+        path: "thresholds.functions.hello.cpu_instructions",
+        value: "allow_150_percent_increase",
+      },
+      { path: "thresholds.functions.hello.memory_bytes", value: 101 },
+      {
+        path: "thresholds.aggregates.flow.ledger_write_bytes",
+        value: "allow_200_percent_increase",
+      },
+      { path: "aggregates.flow.thresholds.events_count", value: 1000 },
+    ]);
+  });
+
+  it("does not flag 100% or less, named policies, or absolute limits", () => {
+    const config = validateConfig({
+      limits: {
+        global: { cpu_instructions: 5_000_000 },
+        functions: { hello: { memory_bytes: 4096 } },
+        aggregates: { flow: { events_count: 500 } },
+      },
+      thresholds: {
+        global: {
+          fail_on_any_regression: true,
+          max_allowed_cpu_increase_pct: 100,
+          max_allowed_memory_increase_pct: 0,
+        },
+        functions: {
+          hello: {
+            cpu_instructions: "allow_100_percent_increase",
+            memory_bytes: "allow_0100.000_percent_increase",
+            ledger_read_bytes: 99.999,
+            ledger_write_bytes: "ignore",
+            events_count: "strict_zero_tolerance",
+          },
+        },
+      },
+      aggregates: {
+        flow: {
+          members: [{ function_name: "hello" }],
+          limits: { cpu_instructions: 9_000_000 },
+        },
+      },
+    });
+
+    expect(findThresholdsAbove100Percent(config)).toEqual([]);
+    expect(findThresholdsAbove100Percent({})).toEqual([]);
+  });
+
+  it("compares exactly instead of rounding to a float", () => {
+    const config = validateConfig({
+      thresholds: {
+        functions: {
+          hello: {
+            cpu_instructions: "allow_100.00000000000000001_percent_increase",
+          },
+        },
+      },
+    });
+
+    expect(findThresholdsAbove100Percent(config)).toEqual([
+      {
+        path: "thresholds.functions.hello.cpu_instructions",
+        value: "allow_100.00000000000000001_percent_increase",
+      },
+    ]);
+  });
+
+  it("warns once per threshold when loading weighin.toml and still returns the config", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(`
+        [thresholds.global]
+        max_allowed_cpu_increase_pct = 150
+
+        [thresholds.functions.hello]
+        cpu_instructions = "allow_250_percent_increase"
+        memory_bytes = 50
+      `);
+
+      const config = loadConfig("policies/weighin.toml");
+
+      expect(config?.thresholds?.global?.max_allowed_cpu_increase_pct).toBe(
+        150,
+      );
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[0][0]).toBe(
+        "Warning: policies/weighin.toml sets thresholds.global.max_allowed_cpu_increase_pct to 150, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.",
+      );
+      expect(warn.mock.calls[1][0]).toBe(
+        'Warning: policies/weighin.toml sets thresholds.functions.hello.cpu_instructions to "allow_250_percent_increase", which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for a config without thresholds above 100%", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      loadConfigContent(
+        `
+        [thresholds.global]
+        max_allowed_cpu_increase_pct = 100
+        `,
+        "weighin.toml",
+      );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  function helloDiff() {
+    const snapshot = (git_commit: string, consumed: number) => [
+      {
+        contract_id: "test-contract",
+        git_commit,
+        soroban_sdk_version: "1.0",
+        timestamp: 0,
+        benchmarks: [
+          {
+            function_name: "hello",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(consumed),
+          },
+        ],
+      },
+    ];
+    return diffBenchmarks(snapshot("base", 100), snapshot("head", 150));
+  }
+
+  it("warns once per threshold when the CLI loads weighin.toml and then enforces it", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(`
+        [thresholds.functions.hello]
+        cpu_instructions = "allow_150_percent_increase"
+      `);
+
+      const config = loadConfig("weighin.toml");
+      expect(enforceThresholds(helloDiff(), config)).toEqual([]);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain(
+        "weighin.toml sets thresholds.functions.hello.cpu_instructions",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("names only the trusted policy source when the Action loads content and then enforces it", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const config = loadConfigContent(
+        `
+        [thresholds.global]
+        max_allowed_cpu_increase_pct = 150
+        `,
+        "abc123:policies/weighin.toml",
+      );
+      expect(enforceThresholds(helloDiff(), config)).toEqual([]);
+
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        "Warning: abc123:policies/weighin.toml sets thresholds.global.max_allowed_cpu_increase_pct to 150, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.",
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn when enforcing an already loaded config", () => {
+    const config = validateConfig({
+      thresholds: { global: { max_allowed_cpu_increase_pct: 150 } },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      enforceThresholds(helloDiff(), config);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
     }
   });
 });

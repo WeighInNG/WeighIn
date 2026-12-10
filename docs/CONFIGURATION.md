@@ -109,6 +109,10 @@ Three kinds of rule values are supported.
 
 Percentage values must be finite and nonnegative.
 
+A relative threshold above 100% lets a benchmark more than double its
+baseline cost and still pass. WeighIn accepts such values but prints a
+warning that names each one when it loads the configuration.
+
 Percentage equality passes. Only an increase strictly greater than the
 configured allowance fails.
 

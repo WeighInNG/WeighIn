@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "purpose": "verifiable WeighIn package build provenance",
-  "source_revision": "6fc58c61d46dfc1e787d4a5fca5cfce5fc4bf334",
+  "source_revision": "89e433f01c41356825c194e47e866b119d81759e",
   "tools": {
-    "node": "v22.23.3",
+    "node": "v22.24.0",
     "npm": "10.9.9"
   },
   "inputs": [
@@ -17,7 +17,7 @@
     },
     {
       "path": "bundled/index.js",
-      "sha256": "f4cfc65928f81fbb4c280c31ffda13f49f2db657c8a0871d50cdbf85957cc7c4"
+      "sha256": "d3ae2b18c3f78f1db1aa469e660b4bd1ae862996700e4b32cca765d6b17502cc"
     },
     {
       "path": "native/simulation/Cargo.lock",
@@ -81,7 +81,7 @@
     },
     {
       "path": "src/config.ts",
-      "sha256": "466f08e9b16b2d4ac40316b7c5fe50c6cdb74444152333677f240b58d16098ac"
+      "sha256": "9f65b6fc23367c16ba3e52edc7439d704e88cb714888b5a8b1dedcb5a10469e0"
     },
     {
       "path": "src/dependency-inventory.ts",
@@ -173,7 +173,7 @@
     },
     {
       "path": "src/threshold.ts",
-      "sha256": "1683bf717ed2c1341056cf0baa226ddd479d65bec23dfbb4e4d729d8ca0a2c08"
+      "sha256": "0c207d19ad57a2be6aaaf31442f25e8cd15112e083ff235a97de327760b4555f"
     }
   ]
 }
