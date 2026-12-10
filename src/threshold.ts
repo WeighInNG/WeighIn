@@ -3,7 +3,12 @@
 import * as fs from "fs";
 import * as TOML from "toml";
 import { z } from "zod/v4";
-import { formatZodError, WeighinConfigSchema, parseAllowPct } from "./config";
+import {
+  findThresholdsAbove100Percent,
+  formatZodError,
+  WeighinConfigSchema,
+  parseAllowPct,
+} from "./config";
 import {
   DiffResult,
   METRIC_KEYS,
@@ -88,6 +93,11 @@ export function validateConfig(
 ): WeighinConfig {
   const parsed = WeighinConfigSchema.safeParse(value);
   if (!parsed.success) throw new Error(formatZodError(parsed.error, filename));
+  for (const { path, value } of findThresholdsAbove100Percent(parsed.data)) {
+    console.warn(
+      `Warning: ${filename} sets ${path} to ${JSON.stringify(value)}, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.`,
+    );
+  }
   return parsed.data as WeighinConfig;
 }
 

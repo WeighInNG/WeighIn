@@ -2,6 +2,7 @@
 
 import { z } from "zod/v4";
 import { METRIC_KEYS } from "./diff";
+import { parsePercentageLimit } from "./percentage";
 
 // ---------------------------------------------------------------------------
 // weighin.toml Schema
@@ -106,6 +107,55 @@ export const WeighinConfigSchema = z
   .strict();
 
 export type WeighinConfig = z.infer<typeof WeighinConfigSchema>;
+
+export interface ThresholdAbove100Percent {
+  path: string;
+  value: number | string;
+}
+
+function isAbove100Percent(value: number | string): boolean {
+  const parsed = parsePercentageLimit(value);
+  return parsed !== null && parsed.numerator > 100n * parsed.denominator;
+}
+
+/** Relative thresholds that let a metric more than double without failing. */
+export function findThresholdsAbove100Percent(
+  config: WeighinConfig,
+): ThresholdAbove100Percent[] {
+  const found: ThresholdAbove100Percent[] = [];
+  const check = (path: string, value: number | string | undefined) => {
+    if (value !== undefined && isAbove100Percent(value))
+      found.push({ path, value });
+  };
+  const checkRules = (
+    prefix: string,
+    rules: Record<string, number | string | undefined> | undefined,
+  ) => {
+    for (const [metric, value] of Object.entries(rules ?? {}))
+      check(`${prefix}.${metric}`, value);
+  };
+
+  const global = config.thresholds?.global;
+  check(
+    "thresholds.global.max_allowed_cpu_increase_pct",
+    global?.max_allowed_cpu_increase_pct,
+  );
+  check(
+    "thresholds.global.max_allowed_memory_increase_pct",
+    global?.max_allowed_memory_increase_pct,
+  );
+  for (const [name, rules] of Object.entries(
+    config.thresholds?.functions ?? {},
+  ))
+    checkRules(`thresholds.functions.${name}`, rules);
+  for (const [name, rules] of Object.entries(
+    config.thresholds?.aggregates ?? {},
+  ))
+    checkRules(`thresholds.aggregates.${name}`, rules);
+  for (const [name, aggregate] of Object.entries(config.aggregates ?? {}))
+    checkRules(`aggregates.${name}.thresholds`, aggregate.thresholds);
+  return found;
+}
 
 // ---------------------------------------------------------------------------
 // Large Integer Validation
