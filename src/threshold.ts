@@ -93,12 +93,19 @@ export function validateConfig(
 ): WeighinConfig {
   const parsed = WeighinConfigSchema.safeParse(value);
   if (!parsed.success) throw new Error(formatZodError(parsed.error, filename));
-  for (const { path, value } of findThresholdsAbove100Percent(parsed.data)) {
+  return parsed.data as WeighinConfig;
+}
+
+/** Warn once per loaded policy file about thresholds that allow more than 100%. */
+function warnThresholdsAbove100Percent(
+  config: WeighinConfig,
+  filename: string,
+): void {
+  for (const { path, value } of findThresholdsAbove100Percent(config)) {
     console.warn(
       `Warning: ${filename} sets ${path} to ${JSON.stringify(value)}, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.`,
     );
   }
-  return parsed.data as WeighinConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -115,7 +122,9 @@ export function loadConfig(configPath: string): WeighinConfig | null {
   }
   const raw = fs.readFileSync(configPath, "utf8");
   try {
-    return validateConfig(TOML.parse(raw), configPath);
+    const config = validateConfig(TOML.parse(raw), configPath);
+    warnThresholdsAbove100Percent(config, configPath);
+    return config;
   } catch (error: any) {
     if (
       error instanceof Error &&
@@ -132,7 +141,9 @@ export function loadConfigContent(
   sourcePath: string,
 ): WeighinConfig {
   try {
-    return validateConfig(TOML.parse(content), sourcePath);
+    const config = validateConfig(TOML.parse(content), sourcePath);
+    warnThresholdsAbove100Percent(config, sourcePath);
+    return config;
   } catch (error: any) {
     if (
       error instanceof Error &&

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   loadConfig,
+  loadConfigContent,
   validateConfig,
   enforceThresholds,
 } from "../src/threshold";
@@ -943,9 +944,86 @@ describe("thresholds above 100% produce a non-blocking warning (#386)", () => {
   it("does not warn for a config without thresholds above 100%", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      validateConfig({
-        thresholds: { global: { max_allowed_cpu_increase_pct: 100 } },
-      });
+      loadConfigContent(
+        `
+        [thresholds.global]
+        max_allowed_cpu_increase_pct = 100
+        `,
+        "weighin.toml",
+      );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  function helloDiff() {
+    const snapshot = (git_commit: string, consumed: number) => [
+      {
+        contract_id: "test-contract",
+        git_commit,
+        soroban_sdk_version: "1.0",
+        timestamp: 0,
+        benchmarks: [
+          {
+            function_name: "hello",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(consumed),
+          },
+        ],
+      },
+    ];
+    return diffBenchmarks(snapshot("base", 100), snapshot("head", 150));
+  }
+
+  it("warns once per threshold when the CLI loads weighin.toml and then enforces it", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(`
+        [thresholds.functions.hello]
+        cpu_instructions = "allow_150_percent_increase"
+      `);
+
+      const config = loadConfig("weighin.toml");
+      expect(enforceThresholds(helloDiff(), config)).toEqual([]);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain(
+        "weighin.toml sets thresholds.functions.hello.cpu_instructions",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("names only the trusted policy source when the Action loads content and then enforces it", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const config = loadConfigContent(
+        `
+        [thresholds.global]
+        max_allowed_cpu_increase_pct = 150
+        `,
+        "abc123:policies/weighin.toml",
+      );
+      expect(enforceThresholds(helloDiff(), config)).toEqual([]);
+
+      expect(warn.mock.calls.map(([message]) => message)).toEqual([
+        "Warning: abc123:policies/weighin.toml sets thresholds.global.max_allowed_cpu_increase_pct to 150, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.",
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn when enforcing an already loaded config", () => {
+    const config = validateConfig({
+      thresholds: { global: { max_allowed_cpu_increase_pct: 150 } },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      enforceThresholds(helloDiff(), config);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();

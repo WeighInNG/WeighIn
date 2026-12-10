@@ -72211,16 +72211,20 @@ var crypto4 = __toESM(require("crypto"));
 function validateConfig(value, filename = "weighin.toml") {
   const parsed = WeighinConfigSchema.safeParse(value);
   if (!parsed.success) throw new Error(formatZodError(parsed.error, filename));
-  for (const { path: path11, value: value2 } of findThresholdsAbove100Percent(parsed.data)) {
+  return parsed.data;
+}
+function warnThresholdsAbove100Percent(config3, filename) {
+  for (const { path: path11, value } of findThresholdsAbove100Percent(config3)) {
     console.warn(
-      `Warning: ${filename} sets ${path11} to ${JSON.stringify(value2)}, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.`
+      `Warning: ${filename} sets ${path11} to ${JSON.stringify(value)}, which allows an increase of more than 100%. A benchmark could more than double its baseline cost and still pass.`
     );
   }
-  return parsed.data;
 }
 function loadConfigContent(content, sourcePath) {
   try {
-    return validateConfig(TOML.parse(content), sourcePath);
+    const config3 = validateConfig(TOML.parse(content), sourcePath);
+    warnThresholdsAbove100Percent(config3, sourcePath);
+    return config3;
   } catch (error63) {
     if (error63 instanceof Error && error63.message.startsWith("Invalid WeighIn configuration"))
       throw error63;
