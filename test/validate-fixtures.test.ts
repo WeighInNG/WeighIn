@@ -7,8 +7,8 @@ import * as path from "node:path";
 const root = path.resolve(__dirname, "..");
 const script = path.join(root, "scripts", "validate-fixtures.js");
 
-function run(fixturePath: string) {
-  return spawnSync(process.execPath, [script, fixturePath], {
+function run(fixturePath: string, extraArgs: string[] = []) {
+  return spawnSync(process.execPath, [script, ...extraArgs, fixturePath], {
     cwd: root,
     encoding: "utf8",
   });
@@ -76,5 +76,51 @@ describe("scripts/validate-fixtures.js", () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("expected exactly one fixture file path");
+  });
+
+  it("emits JSON on stdout for a valid fixture with --json", () => {
+    const fixture = path.join(
+      root,
+      "tests/fixtures/source-account/source-account-fixtures.json",
+    );
+    const result = run(fixture, ["--json"]);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ valid: true, file: fixture });
+  });
+
+  it("emits JSON on stdout for an invalid fixture with --json after the path", () => {
+    const invalid = {
+      contracts: [
+        {
+          wasm_path: 42,
+          invocations: [
+            { function_name: "", args: [{ type: "bogus", value: "x" }] },
+          ],
+        },
+      ],
+      unexpected: true,
+    };
+    withTempFixture(JSON.stringify(invalid), (file) => {
+      const result = spawnSync(process.execPath, [script, file, "--json"], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      const parsed = JSON.parse(result.stdout);
+      expect(parsed.valid).toBe(false);
+      expect(parsed.file).toBe(file);
+      expect(parsed.error).toContain("contracts.0.wasm_path");
+    });
+  });
+
+  it("emits JSON on stdout for malformed JSON with --json", () => {
+    withTempFixture("{ not json", (file) => {
+      const result = run(file, ["--json"]);
+      expect(result.status).toBe(1);
+      const parsed = JSON.parse(result.stdout);
+      expect(parsed.valid).toBe(false);
+      expect(parsed.file).toBe(file);
+      expect(parsed.error).toContain("Invalid JSON");
+    });
   });
 });
