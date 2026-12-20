@@ -87,6 +87,20 @@ describe("toScVal", () => {
     );
   });
 
+  it("keeps string values and rejects non-string payloads for String type", () => {
+    for (const value of ["", "hello", "ünïcödé"]) {
+      const scVal = toScVal({ type: "string", value });
+      expect(scVal.switch().name).toBe("scvString");
+      expect(scVal.str().toString()).toBe(value);
+    }
+
+    for (const value of [123, true, null, undefined, ["a"], { a: 1 }]) {
+      expect(() => toScVal({ type: "string", value })).toThrow(
+        "Invalid value for string: must be string",
+      );
+    }
+  });
+
   it("parses large integers safely from strings", () => {
     const u64 = toScVal({ type: "u64", value: "18446744073709551615" });
     expect(u64.switch().name).toBe("scvU64");

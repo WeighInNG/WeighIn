@@ -290,6 +290,9 @@ export function toScVal(arg: InvocationArg): xdr.ScVal {
       }
       return xdr.ScVal.scvSymbol(val);
     case "string":
+      if (typeof val !== "string") {
+        throw new Error("Invalid value for string: must be string");
+      }
       return xdr.ScVal.scvString(val);
     case "u32":
       if (!Number.isInteger(val) || val < 0 || val > 0xffffffff) {
