@@ -503,4 +503,71 @@ describe("diffBenchmarks", () => {
     expect(formatByteCount(2048)).toBe("2.00 KB");
     expect(formatByteCount(10485760)).toBe("10.00 MB");
   });
+
+  describe("identical head and base metrics (0% delta) (#420)", () => {
+    it("reports delta = 0 and 0.00% without NaN or floating-point artifacts across all metrics", () => {
+      const baseMetrics = createMetrics(123_456, 1_000_000);
+      baseMetrics.memory_bytes.consumed = 65_536;
+      baseMetrics.tx_size_bytes.consumed = 4_096;
+      baseMetrics.ledger_read_bytes.consumed = 0;
+
+      const headMetrics = createMetrics(123_456, 1_000_000);
+      headMetrics.memory_bytes.consumed = 65_536;
+      headMetrics.tx_size_bytes.consumed = 4_096;
+      headMetrics.ledger_read_bytes.consumed = 0;
+
+      const base: ContractBenchmark[] = [
+        {
+          contract_id: "identical-contract",
+          git_commit: "base-sha",
+          soroban_sdk_version: "22.0.0",
+          timestamp: 1000,
+          benchmarks: [
+            {
+              function_name: "transfer",
+              wasm_sha256: "same-hash",
+              metrics: baseMetrics,
+            },
+          ],
+        },
+      ];
+      const head: ContractBenchmark[] = [
+        {
+          contract_id: "identical-contract",
+          git_commit: "head-sha",
+          soroban_sdk_version: "22.0.0",
+          timestamp: 2000,
+          benchmarks: [
+            {
+              function_name: "transfer",
+              wasm_sha256: "same-hash",
+              metrics: headMetrics,
+            },
+          ],
+        },
+      ];
+
+      const diff = diffBenchmarks(base, head);
+      expect(diff.hasRegression).toBe(false);
+      expect(diff.contracts).toHaveLength(1);
+      const fnDiff = diff.contracts[0].functions[0];
+      expect(fnDiff.function_name).toBe("transfer");
+      expect(fnDiff.metrics.length).toBeGreaterThan(0);
+
+      for (const m of fnDiff.metrics) {
+        expect(m.delta).toBe(0);
+        expect(Object.is(m.delta, -0)).toBe(false);
+        expect(m.regression).toBe(false);
+        if (m.base.consumed === 0) {
+          expect(m.pct).toBeNull();
+          expect(Number.isNaN(m.pct as unknown as number)).toBe(false);
+        } else {
+          expect(m.pct).toBe(0);
+          expect(Number.isNaN(m.pct)).toBe(false);
+          expect(Object.is(m.pct, -0)).toBe(false);
+          expect(`${(m.pct as number).toFixed(2)}%`).toBe("0.00%");
+        }
+      }
+    });
+  });
 });
