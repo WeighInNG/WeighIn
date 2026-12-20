@@ -107,6 +107,8 @@ The following options are supported by the current CLI implementation.
 | `--deployment-timeout-seconds <n>` | Per-transaction deployment and setup confirmation deadline; integer from 1 through 600 | `30` |
 | `--output <path>` | Results output file; use `-` for stdout | `weighin-results.json` |
 | `--helper-path <path>` | Path to an existing compatible native simulation helper | Automatically provisioned helper |
+| `--fixtures <path>` | Path to a JSON fixture file (alternative to the positional fixture argument) | — |
+| `--config <path>` | Path to a WeighIn configuration file (e.g. `.weighinrc.json`) | Auto-discovered |
 | `--base-fixtures <path>` | Compare the supplied HEAD fixture set with a local BASE fixture set | Disabled |
 | `--dry-run` | Validate fixture/configuration and referenced WASM files offline, without RPC | Disabled |
 | `--json` | Print an empty JSON object and exit offline | Disabled |
