@@ -1,6 +1,35 @@
 #!/usr/bin/env node
 
 // SPDX-License-Identifier: Apache-2.0
+export const MIN_NODE_MAJOR_VERSION = 20;
+
+export function parseNodeMajorVersion(version: string): number {
+  const match = version.trim().match(/^v?(\d+)/);
+  return match ? Number.parseInt(match[1], 10) : Number.NaN;
+}
+
+export function formatNodeVersionError(version: string): string {
+  return `Error: WeighIn requires Node.js version ${MIN_NODE_MAJOR_VERSION} or higher. Current version is ${version}.`;
+}
+
+export function checkNodeVersion(
+  version: string = process.versions.node,
+  writeError: (message: string) => void = console.error,
+  exitFn: (code: number) => never | void = process.exit,
+): boolean {
+  const major = parseNodeMajorVersion(version);
+  if (!Number.isInteger(major) || major < MIN_NODE_MAJOR_VERSION) {
+    writeError(formatNodeVersionError(version));
+    exitFn(1);
+    return false;
+  }
+  return true;
+}
+
+if (require.main === module) {
+  checkNodeVersion();
+}
+
 import * as fs from "fs";
 import * as path from "path";
 import { execSync } from "child_process";
