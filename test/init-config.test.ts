@@ -16,10 +16,17 @@ function tempDir() {
 }
 
 function run(dir: string, args: string[]) {
-  return spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8" });
+  return spawnSync(process.execPath, [script, ...args], {
+    cwd: dir,
+    encoding: "utf8",
+  });
 }
 
-afterEach(() => dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+afterEach(() =>
+  dirs
+    .splice(0)
+    .forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })),
+);
 
 describe("init-config", () => {
   it("creates the default config and it can be loaded", () => {
@@ -39,7 +46,9 @@ describe("init-config", () => {
   it("creates custom nested output", () => {
     const dir = tempDir();
     expect(run(dir, ["--output", "nested/dir/custom.toml"]).status).toBe(0);
-    expect(fs.existsSync(path.join(dir, "nested", "dir", "custom.toml"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, "nested", "dir", "custom.toml"))).toBe(
+      true,
+    );
   });
 
   it("handles help and invalid arguments", () => {

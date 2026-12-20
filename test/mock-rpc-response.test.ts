@@ -6,7 +6,10 @@ const root = path.resolve(__dirname, "..");
 const script = path.join(root, "scripts", "mock-rpc-response.js");
 
 function run(args: string[]) {
-  return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: "utf8" });
+  return spawnSync(process.execPath, [script, ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
 }
 
 describe("mock-rpc-response CLI", () => {

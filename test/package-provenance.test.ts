@@ -9,7 +9,10 @@ const script = path.join(root, "scripts", "package-provenance.cjs");
 const dirs: string[] = [];
 
 function run(scriptPath: string, cwd: string, args: string[] = []) {
-  return spawnSync(process.execPath, [scriptPath, ...args], { cwd, encoding: "utf8" });
+  return spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd,
+    encoding: "utf8",
+  });
 }
 
 function tempRepo() {
@@ -22,9 +25,17 @@ function tempRepo() {
   fs.writeFileSync(path.join(dir, "action.yml"), "name: test\n");
   fs.mkdirSync(path.join(dir, "src"));
   fs.writeFileSync(path.join(dir, "src", "index.ts"), "export {};\n");
-  fs.mkdirSync(path.join(dir, "native", "simulation", "src"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "native", "simulation", "Cargo.toml"), "[package]\n");
-  fs.writeFileSync(path.join(dir, "native", "simulation", "Cargo.lock"), "{}\n");
+  fs.mkdirSync(path.join(dir, "native", "simulation", "src"), {
+    recursive: true,
+  });
+  fs.writeFileSync(
+    path.join(dir, "native", "simulation", "Cargo.toml"),
+    "[package]\n",
+  );
+  fs.writeFileSync(
+    path.join(dir, "native", "simulation", "Cargo.lock"),
+    "{}\n",
+  );
   fs.writeFileSync(path.join(dir, "native", "simulation", "src", "lib.rs"), "");
   fs.mkdirSync(path.join(dir, "bundled"));
   fs.writeFileSync(path.join(dir, "bundled", "index.js"), "");
@@ -32,7 +43,11 @@ function tempRepo() {
   return dir;
 }
 
-afterEach(() => dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+afterEach(() =>
+  dirs
+    .splice(0)
+    .forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })),
+);
 
 describe("package provenance", () => {
   it("verifies the current repository", () => {

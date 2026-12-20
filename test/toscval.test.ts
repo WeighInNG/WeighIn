@@ -39,8 +39,7 @@ describe("toScVal", () => {
     expect(max.switch().name).toBe("scvU32");
     expect(max.u32()).toBe(4294967295);
 
-    const overflow = () =>
-      toScVal({ type: "u32", value: 4294967296 });
+    const overflow = () => toScVal({ type: "u32", value: 4294967296 });
     expect(overflow).toThrowError(TypeError);
     expect(overflow).toThrow(
       "Invalid value for u32: must be an integer from 0 to 4294967295",

@@ -284,9 +284,7 @@ export function toScVal(arg: InvocationArg): xdr.ScVal {
   switch (type) {
     case "symbol":
       if (typeof val !== "string" || !val.trim()) {
-        throw new Error(
-          "Invalid value for symbol: must be a non-empty string",
-        );
+        throw new Error("Invalid value for symbol: must be a non-empty string");
       }
       return xdr.ScVal.scvSymbol(val);
     case "string":
