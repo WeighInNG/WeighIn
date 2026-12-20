@@ -52679,7 +52679,8 @@ function findOwningLock(wasmPath) {
 }
 function parseSdkVersionsFromLock(lockContent) {
   const versions = [];
-  const blocks = lockContent.split(/(?=^\[\[package\]\])/m);
+  const normalized = lockContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const blocks = normalized.split(/(?=^\[\[package\]\])/m);
   for (const block of blocks) {
     if (!/^\[\[package\]\]\nname = "soroban-sdk"\n/.test(block)) continue;
     const m = block.match(/^version = "([^"]+)"/m);
@@ -71137,10 +71138,20 @@ function toScVal(arg) {
   const val = arg.value;
   switch (type) {
     case "symbol":
+      if (typeof val !== "string" || !val.trim()) {
+        throw new Error(
+          "Invalid value for symbol: must be a non-empty string"
+        );
+      }
       return types.ScVal.scvSymbol(val);
     case "string":
       return types.ScVal.scvString(val);
     case "u32":
+      if (!Number.isInteger(val) || val < 0 || val > 4294967295) {
+        throw new TypeError(
+          "Invalid value for u32: must be an integer from 0 to 4294967295"
+        );
+      }
       return types.ScVal.scvU32(val);
     case "i32":
       return types.ScVal.scvI32(val);
@@ -72737,6 +72748,8 @@ function resolveEffectivePolicy(diff, config3, origin) {
 
 // src/comment.ts
 var COMMENT_MARKER = "<!-- weighin-report -->";
+var PASSING_BENCHMARK_COLLAPSE_THRESHOLD = 5;
+var VISIBLE_FUNCTION_COUNT = 10;
 var MAX_COMMENT_LENGTH = 6e4;
 var TRUNCATION_NOTICE = "\n\n> \u26A0\uFE0F **Report truncated** to fit within GitHub's 65,536-character comment limit. The full report is available in the workflow artifacts.";
 async function findReportComment(octokit, owner, repo, issueNumber, marker = COMMENT_MARKER, expectedAuthorId) {
@@ -73186,22 +73199,58 @@ function renderComment(diff, violations, baseRef, headSha, policyOrigin) {
       lines.push("");
     }
     const sortedFunctions = [...contract.functions].sort(compareFunctions);
-    const visibleFunctionCount = 10;
-    if (sortedFunctions.length > visibleFunctionCount) {
-      for (const fn of sortedFunctions.slice(0, visibleFunctionCount)) {
+    const violatedFunctionNames = new Set(
+      violations.filter(
+        (v) => v.contract_id === contract.contract_id || v.contract_id === contract.logical_id || v.contract_id === contract.head_contract_id || v.contract_id === contract.base_contract_id
+      ).map((v) => v.function_name)
+    );
+    const regressedFunctions = sortedFunctions.filter(
+      (fn) => fn.hasRegression || violatedFunctionNames.has(fn.function_name)
+    );
+    const passingFunctions = sortedFunctions.filter(
+      (fn) => !fn.hasRegression && !violatedFunctionNames.has(fn.function_name)
+    );
+    if (passingFunctions.length > PASSING_BENCHMARK_COLLAPSE_THRESHOLD) {
+      for (const fn of regressedFunctions) {
+        lines.push(renderFunctionTable(fn));
+        lines.push("");
+      }
+      const primaryPassing = passingFunctions.slice(0, VISIBLE_FUNCTION_COUNT);
+      const secondaryPassing = passingFunctions.slice(VISIBLE_FUNCTION_COUNT);
+      lines.push("<details><summary>View Passing Benchmarks</summary>");
+      lines.push("");
+      for (const fn of primaryPassing) {
+        lines.push(renderFunctionTable(fn));
+        lines.push("");
+      }
+      lines.push("</details>");
+      lines.push("");
+      if (secondaryPassing.length > 0) {
+        lines.push("<details><summary>Secondary metrics</summary>");
+        lines.push("");
+        for (const fn of secondaryPassing) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+        lines.push("</details>");
+        lines.push("");
+      }
+    } else if (sortedFunctions.length > VISIBLE_FUNCTION_COUNT) {
+      const ordered = [...regressedFunctions, ...passingFunctions];
+      for (const fn of ordered.slice(0, VISIBLE_FUNCTION_COUNT)) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }
       lines.push("<details><summary>Secondary metrics</summary>");
       lines.push("");
-      for (const fn of sortedFunctions.slice(visibleFunctionCount)) {
+      for (const fn of ordered.slice(VISIBLE_FUNCTION_COUNT)) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }
       lines.push("</details>");
       lines.push("");
     } else {
-      for (const fn of sortedFunctions) {
+      for (const fn of [...regressedFunctions, ...passingFunctions]) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }

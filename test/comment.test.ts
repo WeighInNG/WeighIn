@@ -1327,3 +1327,73 @@ describe("bundled entry points consistency", () => {
     expect(bundledCommentAction).toContain("findReportComment");
   });
 });
+
+describe("collapsible passing benchmarks section (#388)", () => {
+  const makeFn = (name: string, hasRegression: boolean) => ({
+    function_name: name,
+    hasRegression,
+    metrics: [
+      {
+        key: "cpu_instructions" as const,
+        base: { consumed: 1000, limit: 10000 },
+        head: { consumed: hasRegression ? 1200 : 1000, limit: 10000 },
+        delta: hasRegression ? 200 : 0,
+        availability: "comparable" as const,
+        pct: hasRegression ? 20 : 0,
+        regression: hasRegression,
+      },
+    ],
+  });
+
+  it("does not collapse passing benchmarks when 5 or fewer pass", () => {
+    const diff = createMockDiff(false);
+    diff.contracts[0].functions = Array.from({ length: 5 }, (_, i) =>
+      makeFn(`pass_fn_${i + 1}`, false),
+    );
+
+    const comment = renderComment(diff, [], "main", "abcdef123");
+    expect(comment).not.toContain(
+      "<details><summary>View Passing Benchmarks</summary>",
+    );
+    expect(comment).toContain("#### `pass_fn_1`");
+    expect(comment).toContain("#### `pass_fn_5`");
+  });
+
+  it("collapses passing benchmarks when more than 5 pass while keeping regressions visible at the top", () => {
+    const diff = createMockDiff(true);
+    diff.contracts[0].functions = [
+      ...Array.from({ length: 6 }, (_, i) => makeFn(`pass_fn_${i + 1}`, false)),
+      makeFn("regressed_fn", true),
+    ];
+
+    const comment = renderComment(
+      diff,
+      [
+        {
+          contract_id: diff.contracts[0].contract_id,
+          function_name: "regressed_fn",
+          metric: "cpu_instructions",
+          delta: 200,
+          pct: 20,
+          rule: "allow_5_percent_increase",
+          message: "CPU increased by 20%",
+        },
+      ],
+      "main",
+      "abcdef123",
+    );
+
+    const detailsHeading =
+      "<details><summary>View Passing Benchmarks</summary>";
+    expect(comment).toContain(detailsHeading);
+    const detailsIdx = comment.indexOf(detailsHeading);
+    const regressedIdx = comment.indexOf("#### `regressed_fn`");
+    const passingIdx = comment.indexOf("#### `pass_fn_1`");
+
+    // Regression stays prominently visible BEFORE the collapsible passing section
+    expect(regressedIdx).toBeGreaterThan(-1);
+    expect(regressedIdx).toBeLessThan(detailsIdx);
+    // Passing benchmarks are inside the collapsible section
+    expect(passingIdx).toBeGreaterThan(detailsIdx);
+  });
+});

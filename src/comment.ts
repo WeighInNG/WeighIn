@@ -13,6 +13,10 @@ import { Violation, PolicyOrigin, EffectivePolicyReport } from "./threshold";
 
 export const COMMENT_MARKER = "<!-- weighin-report -->";
 
+export const PASSING_BENCHMARK_COLLAPSE_THRESHOLD = 5;
+
+const VISIBLE_FUNCTION_COUNT = 10;
+
 /** Maximum GitHub PR comment length is 65,536; we target 60,000 for safety. */
 export const MAX_COMMENT_LENGTH = 60_000;
 
@@ -727,22 +731,68 @@ export function renderComment(
     }
 
     const sortedFunctions = [...contract.functions].sort(compareFunctions);
-    const visibleFunctionCount = 10;
-    if (sortedFunctions.length > visibleFunctionCount) {
-      for (const fn of sortedFunctions.slice(0, visibleFunctionCount)) {
+    const violatedFunctionNames = new Set(
+      violations
+        .filter(
+          (v) =>
+            v.contract_id === contract.contract_id ||
+            v.contract_id === contract.logical_id ||
+            v.contract_id === contract.head_contract_id ||
+            v.contract_id === contract.base_contract_id,
+        )
+        .map((v) => v.function_name),
+    );
+    const regressedFunctions = sortedFunctions.filter(
+      (fn) => fn.hasRegression || violatedFunctionNames.has(fn.function_name),
+    );
+    const passingFunctions = sortedFunctions.filter(
+      (fn) => !fn.hasRegression && !violatedFunctionNames.has(fn.function_name),
+    );
+
+    if (passingFunctions.length > PASSING_BENCHMARK_COLLAPSE_THRESHOLD) {
+      for (const fn of regressedFunctions) {
+        lines.push(renderFunctionTable(fn));
+        lines.push("");
+      }
+
+      const primaryPassing = passingFunctions.slice(0, VISIBLE_FUNCTION_COUNT);
+      const secondaryPassing = passingFunctions.slice(VISIBLE_FUNCTION_COUNT);
+
+      lines.push("<details><summary>View Passing Benchmarks</summary>");
+      lines.push("");
+      for (const fn of primaryPassing) {
+        lines.push(renderFunctionTable(fn));
+        lines.push("");
+      }
+      lines.push("</details>");
+      lines.push("");
+
+      if (secondaryPassing.length > 0) {
+        lines.push("<details><summary>Secondary metrics</summary>");
+        lines.push("");
+        for (const fn of secondaryPassing) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+        lines.push("</details>");
+        lines.push("");
+      }
+    } else if (sortedFunctions.length > VISIBLE_FUNCTION_COUNT) {
+      const ordered = [...regressedFunctions, ...passingFunctions];
+      for (const fn of ordered.slice(0, VISIBLE_FUNCTION_COUNT)) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }
       lines.push("<details><summary>Secondary metrics</summary>");
       lines.push("");
-      for (const fn of sortedFunctions.slice(visibleFunctionCount)) {
+      for (const fn of ordered.slice(VISIBLE_FUNCTION_COUNT)) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }
       lines.push("</details>");
       lines.push("");
     } else {
-      for (const fn of sortedFunctions) {
+      for (const fn of [...regressedFunctions, ...passingFunctions]) {
         lines.push(renderFunctionTable(fn));
         lines.push("");
       }
