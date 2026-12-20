@@ -47,6 +47,31 @@ describe("toScVal", () => {
     );
   });
 
+  it("converts i32 boundary values and rejects out-of-range or non-integer values", () => {
+    const min = toScVal({ type: "i32", value: -2147483648 });
+    expect(min.switch().name).toBe("scvI32");
+    expect(min.i32()).toBe(-2147483648);
+
+    const max = toScVal({ type: "i32", value: 2147483647 });
+    expect(max.switch().name).toBe("scvI32");
+    expect(max.i32()).toBe(2147483647);
+
+    for (const value of [
+      2147483648,
+      -2147483649,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "7",
+    ]) {
+      const convert = () => toScVal({ type: "i32", value });
+      expect(convert).toThrowError(TypeError);
+      expect(convert).toThrow(
+        "Invalid value for i32: must be an integer from -2147483648 to 2147483647",
+      );
+    }
+  });
+
   it("rejects empty or whitespace-only symbol values", () => {
     for (const value of ["", "  ", "\t\n"]) {
       expect(() => toScVal({ type: "symbol", value })).toThrow(
