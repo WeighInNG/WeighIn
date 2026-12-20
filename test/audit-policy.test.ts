@@ -12,9 +12,9 @@ describe("auditReportHasAdvisories", () => {
     expect(auditReportHasAdvisories({})).toBe(false);
     expect(auditReportHasAdvisories({ vulnerabilities: null })).toBe(false);
     expect(auditReportHasAdvisories({ vulnerabilities: {} })).toBe(false);
-    expect(
-      auditReportHasAdvisories({ error: { code: "ENOTFOUND" } }),
-    ).toBe(false);
+    expect(auditReportHasAdvisories({ error: { code: "ENOTFOUND" } })).toBe(
+      false,
+    );
   });
 
   it("returns true when package vulnerabilities are present", () => {

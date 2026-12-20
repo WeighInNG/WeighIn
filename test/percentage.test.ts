@@ -36,9 +36,7 @@ describe("parsePercentageLimit", () => {
     expect(parsePercentageLimit("12.5")).toBeNull();
     expect(parsePercentageLimit("allow_1e5_percent_increase")).toBeNull();
     expect(
-      parsePercentageLimit(
-        `allow_1.${"0".repeat(4097)}_percent_increase`,
-      ),
+      parsePercentageLimit(`allow_1.${"0".repeat(4097)}_percent_increase`),
     ).toBeNull();
   });
 });

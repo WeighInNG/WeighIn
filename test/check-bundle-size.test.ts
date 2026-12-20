@@ -9,10 +9,17 @@ const script = path.join(root, "scripts", "check-bundle-size.js");
 const dirs: string[] = [];
 
 function run(args: string[]) {
-  return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: "utf8" });
+  return spawnSync(process.execPath, [script, ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
 }
 
-afterEach(() => dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+afterEach(() =>
+  dirs
+    .splice(0)
+    .forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })),
+);
 
 describe("check-bundle-size", () => {
   it("runs the default bundle check", () => {

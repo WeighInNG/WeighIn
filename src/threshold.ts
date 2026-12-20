@@ -99,6 +99,21 @@ export function validateConfig(
  * Load and parse weighin.toml. Returns null if the file does not exist
  * (no thresholds enforced). Throws on parse errors.
  */
+function formatTomlParseError(error: any): string {
+  const message = String(error?.message ?? error);
+  if (/(?:row|line)\s+\d+/i.test(message)) {
+    return message;
+  }
+  const line = error?.location?.start?.line ?? error?.line;
+  const column = error?.location?.start?.column ?? error?.column;
+  if (typeof line === "number") {
+    return typeof column === "number"
+      ? `${message} (line ${line}, column ${column})`
+      : `${message} (line ${line})`;
+  }
+  return message;
+}
+
 export function loadConfig(configPath: string): WeighinConfig | null {
   if (!fs.existsSync(configPath)) {
     return null;
@@ -112,7 +127,9 @@ export function loadConfig(configPath: string): WeighinConfig | null {
       error.message.startsWith("Invalid WeighIn configuration")
     )
       throw error;
-    throw new Error(`Failed to parse TOML in ${configPath}: ${error.message}`);
+    throw new Error(
+      `Failed to parse TOML in ${configPath}: ${formatTomlParseError(error)}`,
+    );
   }
 }
 
@@ -129,7 +146,9 @@ export function loadConfigContent(
       error.message.startsWith("Invalid WeighIn configuration")
     )
       throw error;
-    throw new Error(`Failed to parse TOML in ${sourcePath}: ${error.message}`);
+    throw new Error(
+      `Failed to parse TOML in ${sourcePath}: ${formatTomlParseError(error)}`,
+    );
   }
 }
 

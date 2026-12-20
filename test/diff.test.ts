@@ -267,6 +267,63 @@ describe("diffBenchmarks", () => {
     expect(diff.contracts[0].removedFunctions).toEqual(["removed-fn"]);
   });
 
+  it("marks a new function with no base metric as new instead of throwing", () => {
+    const sharedMetrics = createMetrics(100);
+    const newFunctionMetrics = createMetrics(250);
+    const base: ContractBenchmark[] = [
+      {
+        contract_id: "contract-a",
+        git_commit: "abc",
+        soroban_sdk_version: "1.0",
+        timestamp: 0,
+        benchmarks: [
+          {
+            function_name: "existing_fn",
+            wasm_sha256: "xyz",
+            metrics: sharedMetrics,
+          },
+        ],
+      },
+    ];
+    const head: ContractBenchmark[] = [
+      {
+        contract_id: "contract-a",
+        git_commit: "def",
+        soroban_sdk_version: "1.0",
+        timestamp: 1,
+        benchmarks: [
+          {
+            function_name: "existing_fn",
+            wasm_sha256: "xyz",
+            metrics: sharedMetrics,
+          },
+          {
+            function_name: "new_fn",
+            wasm_sha256: "xyz",
+            metrics: newFunctionMetrics,
+          },
+        ],
+      },
+    ];
+
+    let diff: ReturnType<typeof diffBenchmarks> | undefined;
+    expect(() => {
+      diff = diffBenchmarks(base, head);
+    }).not.toThrow();
+
+    expect(diff?.hasRegression).toBe(false);
+    expect(diff?.contracts).toHaveLength(1);
+    expect(diff?.contracts[0].functions).toHaveLength(1);
+    expect(diff?.contracts[0].functions[0].function_name).toBe("existing_fn");
+    expect(diff?.contracts[0].newFunctions).toEqual(["new_fn"]);
+    expect(diff?.contracts[0].newBenchmarks).toEqual([
+      { function_name: "new_fn" },
+    ]);
+
+    const comment = renderComment(diff!, [], "main", "headsha123");
+    expect(comment).toContain("New benchmarks (no baseline): `new_fn`");
+  });
+
   describe("calculateDiff and zero-delta formatting (#317)", () => {
     it("calculateDiff aliases diffBenchmarks and preserves diff structure", () => {
       const base: ContractBenchmark[] = [

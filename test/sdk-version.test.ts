@@ -61,9 +61,7 @@ version = "23.0.0"
   it("formats empty, single, and multiple version lists", () => {
     expect(formatSdkVersions([])).toBe("unknown");
     expect(formatSdkVersions(["23.0.0"])).toBe("23.0.0");
-    expect(formatSdkVersions(["23.0.0", "24.0.0"])).toBe(
-      "23.0.0, 24.0.0",
-    );
+    expect(formatSdkVersions(["23.0.0", "24.0.0"])).toBe("23.0.0, 24.0.0");
   });
 
   it("prefers a nested crate lock and falls back to the workspace lock", () => {
@@ -78,7 +76,9 @@ version = "23.0.0"
     fs.writeFileSync(path.join(nestedCrate, "Cargo.lock"), "");
     fs.writeFileSync(path.join(workspaceMember, "Cargo.toml"), "[package]\n");
 
-    expect(findOwningLock(path.join(nestedCrate, "target", "token.wasm"))).toEqual({
+    expect(
+      findOwningLock(path.join(nestedCrate, "target", "token.wasm")),
+    ).toEqual({
       manifestPath: path.join(nestedCrate, "Cargo.toml"),
       lockPath: path.join(nestedCrate, "Cargo.lock"),
     });

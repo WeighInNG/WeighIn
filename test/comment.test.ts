@@ -651,6 +651,114 @@ describe("renderComment", () => {
     expect(countUnescapedPipes(aggMetricRow!)).toBe(8); // 7 columns => 8 unescaped pipes
   });
 
+  it("escapes pipe characters in contract names within Markdown tables", () => {
+    const contractName = "contract|with|pipes";
+    const fixtureId = "path:fixtures|x.json";
+    const logicalId = `id:${contractName}`;
+    const diff = createMockDiff(false);
+    diff.contracts[0].fixture_id = fixtureId;
+    diff.contracts[0].logical_id = logicalId;
+    diff.aggregates = [
+      {
+        name: `agg|${contractName}`,
+        member_count: 1,
+        description: "Aggregate with pipe in member name",
+        metrics: [
+          {
+            key: "cpu_instructions",
+            base_consumed: 100,
+            head_consumed: 100,
+            delta: 0,
+            pct: 0,
+            regression: false,
+            availability: "available",
+            description: "Compute units",
+          },
+        ],
+        breakdown: {
+          cpu_instructions: [
+            {
+              logical_id: logicalId,
+              contract_id: "contract|addr",
+              function_name: "test|fn",
+              case_id: "case|id",
+              base_consumed: 100,
+              head_consumed: 100,
+            },
+          ],
+          memory_bytes: [
+            {
+              logical_id: logicalId,
+              contract_id: "contract|addr",
+              function_name: "test|fn",
+              case_id: "case|id",
+              base_consumed: 50,
+              head_consumed: 50,
+            },
+          ],
+        },
+      },
+    ];
+
+    const policy: {
+      status: "active";
+      report_only: boolean;
+      mode: "head";
+      path: string;
+      revision: string;
+      content_sha256: string;
+      rules: Array<{
+        target: string;
+        metric: "cpu_instructions";
+        rule: string;
+        source: "function_override";
+      }>;
+    } = {
+      status: "active",
+      report_only: false,
+      mode: "head",
+      path: "weighin.toml",
+      revision: "abc123",
+      content_sha256: "sha",
+      rules: [
+        {
+          target: `${fixtureId} / ${logicalId}`,
+          metric: "cpu_instructions",
+          rule: "strict_zero_tolerance",
+          source: "function_override",
+        },
+      ],
+    };
+
+    const comment = renderComment(diff, [], "main", "abcdef123", policy as any);
+    const lines = comment.split("\n");
+    const countUnescapedPipes = (row: string) =>
+      (row.match(/(?<!\\)\|/g) ?? []).length;
+
+    // Contract name is rendered with escaped pipes in table cells.
+    expect(comment).toContain("id:contract\\|with\\|pipes");
+
+    // Effective Policy Rules table: 4 columns => 5 unescaped pipes.
+    const policyRow = lines.find(
+      (line) =>
+        line.startsWith("|") &&
+        line.includes("path:fixtures\\|x.json / id:contract\\|with\\|pipes"),
+    );
+    expect(policyRow).toBeDefined();
+    expect(countUnescapedPipes(policyRow!)).toBe(5);
+
+    // Member breakdown table: 5 columns => 6 unescaped pipes.
+    const memberRow = lines.find(
+      (line) =>
+        line.startsWith("|") &&
+        line.includes("id:contract\\|with\\|pipes") &&
+        line.includes("test\\|fn"),
+    );
+    expect(memberRow).toBeDefined();
+    expect(memberRow).toContain("case\\|id");
+    expect(countUnescapedPipes(memberRow!)).toBe(6);
+  });
+
   it("truncates comment with many benchmark rows and appends truncation notice", () => {
     // Create a diff with many functions, each with many metrics to generate a large comment
     const diff = createMockDiff(false);
