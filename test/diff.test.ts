@@ -503,4 +503,61 @@ describe("diffBenchmarks", () => {
     expect(formatByteCount(2048)).toBe("2.00 KB");
     expect(formatByteCount(10485760)).toBe("10.00 MB");
   });
+
+  describe("Issue #366: Test Negative Resource Delta", () => {
+    it("correctly calculates negative delta when head consumes fewer resources than base", () => {
+      const baseCpu = 10000;
+      const headCpu = 8000;
+      const expectedDelta = -2000;
+      const expectedPct = -20.0;
+
+      const base: ContractBenchmark[] = [
+        {
+          contract_id: "contract-test",
+          git_commit: "abc",
+          soroban_sdk_version: "1.0",
+          timestamp: 0,
+          benchmarks: [
+            {
+              function_name: "test_improvement",
+              wasm_sha256: "xyz",
+              metrics: createMetrics(baseCpu),
+            },
+          ],
+        },
+      ];
+      const head: ContractBenchmark[] = [
+        {
+          contract_id: "contract-test",
+          git_commit: "def",
+          soroban_sdk_version: "1.0",
+          timestamp: 1,
+          benchmarks: [
+            {
+              function_name: "test_improvement",
+              wasm_sha256: "xyz",
+              metrics: createMetrics(headCpu),
+            },
+          ],
+        },
+      ];
+
+      const diff = calculateDiff(base, head);
+
+      // Verify delta calculation
+      const cpuDiff = diff.contracts[0].functions[0].metrics.find(
+        (m) => m.key === "cpu_instructions",
+      );
+      expect(cpuDiff?.delta).toBe(expectedDelta);
+
+      // Verify percentage calculation
+      expect(cpuDiff?.pct).toBeCloseTo(expectedPct, 2);
+
+      // Verify that negative delta is NOT classified as regression (improvement)
+      expect(cpuDiff?.regression).toBe(false);
+      expect(diff.hasRegression).toBe(false);
+      expect(diff.contracts[0].hasRegression).toBe(false);
+      expect(diff.contracts[0].functions[0].hasRegression).toBe(false);
+    });
+  });
 });

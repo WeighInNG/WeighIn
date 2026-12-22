@@ -54,7 +54,7 @@ jobs:
             stellar/quickstart@sha256:4c8bad1ef7341205b898f83d9489321da80c7bd74183100fc8e2a39a5938c7d5 --local
 
           echo "Waiting for RPC to become healthy..."
-          for i in $(seq 1 60); do
+          for ((attempt = 1; attempt <= 60; attempt++)); do
             if curl -sf -X POST -H "Content-Type: application/json" \
                 -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' \
                 http://localhost:8000/rpc | grep -q '"status":"healthy"'; then

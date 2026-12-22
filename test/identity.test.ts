@@ -6,11 +6,31 @@ describe("canonicalArg", () => {
     expect(
       canonicalArg({
         type: "Vec",
-        value: [{ type: "Map", value: [{ key: { type: "String", value: "A" }, value: { type: "String", value: "B" } }] }],
+        value: [
+          {
+            type: "Map",
+            value: [
+              {
+                key: { type: "String", value: "A" },
+                value: { type: "String", value: "B" },
+              },
+            ],
+          },
+        ],
       }),
     ).toEqual({
       type: "vec",
-      value: [{ type: "map", value: [{ key: { type: "string", value: "A" }, value: { type: "string", value: "B" } }] }],
+      value: [
+        {
+          type: "map",
+          value: [
+            {
+              key: { type: "string", value: "A" },
+              value: { type: "string", value: "B" },
+            },
+          ],
+        },
+      ],
     });
     expect(canonicalArg({ type: "Address", binding: "Owner" })).toEqual({
       type: "address",
@@ -22,7 +42,12 @@ describe("canonicalArg", () => {
 describe("parseFixtures identities", () => {
   it("derives fallback and explicit IDs and normalizes Windows paths", () => {
     const raw = JSON.stringify({
-      contracts: [{ wasm_path: "contracts\\token.wasm", invocations: [{ function_name: "get", args: [] }] }],
+      contracts: [
+        {
+          wasm_path: "contracts\\token.wasm",
+          invocations: [{ function_name: "get", args: [] }],
+        },
+      ],
     });
     const parsed = parseFixtures(raw, "fixtures\\fixture.json");
     expect(parsed.fixture_id).toBe("path:fixtures/fixture.json");
@@ -31,7 +56,13 @@ describe("parseFixtures identities", () => {
     const explicit = parseFixtures(
       JSON.stringify({
         id: "fixture",
-        contracts: [{ id: "token", wasm_path: "token.wasm", invocations: [{ id: "get", function_name: "get", args: [] }] }],
+        contracts: [
+          {
+            id: "token",
+            wasm_path: "token.wasm",
+            invocations: [{ id: "get", function_name: "get", args: [] }],
+          },
+        ],
       }),
       "fixture.json",
     );
@@ -42,7 +73,14 @@ describe("parseFixtures identities", () => {
   it("rejects absolute paths without explicit IDs", () => {
     expect(() =>
       parseFixtures(
-        JSON.stringify({ contracts: [{ wasm_path: "/tmp/token.wasm", invocations: [{ function_name: "get", args: [] }] }] }),
+        JSON.stringify({
+          contracts: [
+            {
+              wasm_path: "/tmp/token.wasm",
+              invocations: [{ function_name: "get", args: [] }],
+            },
+          ],
+        }),
         "fixture.json",
       ),
     ).toThrow(/relative|explicit/i);
@@ -53,8 +91,16 @@ describe("parseFixtures identities", () => {
       parseFixtures(
         JSON.stringify({
           contracts: [
-            { id: "same", wasm_path: "a.wasm", invocations: [{ function_name: "get", args: [] }] },
-            { id: "same", wasm_path: "b.wasm", invocations: [{ function_name: "get", args: [] }] },
+            {
+              id: "same",
+              wasm_path: "a.wasm",
+              invocations: [{ function_name: "get", args: [] }],
+            },
+            {
+              id: "same",
+              wasm_path: "b.wasm",
+              invocations: [{ function_name: "get", args: [] }],
+            },
           ],
         }),
         "fixture.json",

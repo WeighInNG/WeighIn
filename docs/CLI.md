@@ -101,8 +101,11 @@ their remediation details.
 
 The following options are supported by the current CLI implementation.
 
+
 | Option | Description | Default |
 |---|---|---|
+| `--fixtures <path>` | Path to the fixture declaration file; alternative to the first positional fixture argument | `weighin-fixtures.json` |
+| `--config <path>` | Path to the WeighIn TOML configuration file used for configuration and threshold evaluation | `weighin.toml` |
 | `--rpc-url <url>` | Standalone Stellar RPC endpoint | `http://localhost:8000/rpc` |
 | `--deployment-timeout-seconds <n>` | Per-transaction deployment and setup confirmation deadline; integer from 1 through 600 | `30` |
 | `--output <path>` | Results output file; use `-` for stdout | `weighin-results.json` |

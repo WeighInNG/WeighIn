@@ -65,6 +65,117 @@ describe("renderComment", () => {
     expect(comment).toContain("**All thresholds passed**");
   });
 
+
+  it("collapses more than five passing benchmarks while keeping violations visible", () => {
+    const diff = createMockDiff(false);
+
+    diff.contracts[0].functions = Array.from(
+      { length: 7 },
+      (_, index) => ({
+        function_name: `function-${index + 1}`,
+        case_id: `id:case-${index + 1}`,
+        hasRegression: false,
+        metrics: [
+          {
+            key: "cpu_instructions" as const,
+            base: { consumed: 100, limit: 1000 },
+            head: { consumed: 100, limit: 1000 },
+            delta: 0,
+            pct: 0,
+            regression: false,
+          },
+        ],
+      }),
+    );
+
+    const violation: Violation = {
+      contract_id: "contract-a",
+      function_name: "function-1",
+      case_id: "id:case-1",
+      metric: "cpu_instructions",
+      delta: 10,
+      pct: 10,
+      rule: "strict_zero_tolerance",
+      message: "CPU instruction threshold exceeded",
+    };
+
+    const comment = renderComment(
+      diff,
+      [violation],
+      "main",
+      "abcdef123",
+    );
+
+    const passingSectionStart = comment.indexOf(
+      "<details><summary>View Passing Benchmarks</summary>",
+    );
+
+    const failingBenchmarkPosition = comment.indexOf(
+      "#### `function-1 / id:case-1`",
+    );
+
+    expect(passingSectionStart).toBeGreaterThan(-1);
+    expect(failingBenchmarkPosition).toBeGreaterThan(-1);
+
+    // The failing benchmark must remain outside the passing details block.
+    expect(failingBenchmarkPosition).toBeLessThan(
+      passingSectionStart,
+    );
+
+    expect(comment).toContain(
+      "CPU instruction threshold exceeded",
+    );
+
+    expect(comment).toContain("function-2 / id:case-2");
+    expect(comment).toContain("function-7 / id:case-7");
+
+    // Every benchmark is still present in the report.
+    expect(comment.match(/#### `function-/g)).toHaveLength(7);
+
+    expect(comment).toContain("</details>");
+    expect(comment).toContain("<!-- weighin-report -->");
+  });
+
+  it("does not collapse five or fewer passing benchmarks", () => {
+    const diff = createMockDiff(false);
+
+    diff.contracts[0].functions = Array.from(
+      { length: 5 },
+      (_, index) => ({
+        function_name: `passing-${index + 1}`,
+        case_id: `id:case-${index + 1}`,
+        hasRegression: false,
+        metrics: [
+          {
+            key: "cpu_instructions" as const,
+            base: { consumed: 100, limit: 1000 },
+            head: { consumed: 100, limit: 1000 },
+            delta: 0,
+            pct: 0,
+            regression: false,
+          },
+        ],
+      }),
+    );
+
+    const comment = renderComment(
+      diff,
+      [],
+      "main",
+      "abcdef123",
+    );
+
+    expect(comment).not.toContain(
+      "<details><summary>View Passing Benchmarks</summary>",
+    );
+
+    for (let index = 1; index <= 5; index++) {
+      expect(comment).toContain(`passing-${index}`);
+    }
+  });
+
+  
+  
   it("renders a success status when there are regressions but no threshold violations", () => {
     const diff = createMockDiff(true);
     const comment = renderComment(diff, [], "main", "abcdef123");
@@ -91,6 +202,267 @@ describe("renderComment", () => {
     expect(comment).toContain("**1 threshold violation**");
     expect(comment).toContain("### ❌ Violations");
     expect(comment).toContain("Fail msg");
+  });
+
+  describe("Issue #367: Test Successful Benchmark Comment Generation", () => {
+    it("generates clear success message when all metrics pass thresholds", () => {
+      // Create a diff with multiple benchmarks, all passing
+      const diff = createMockDiff(false);
+
+      // Add more metrics to verify comprehensive coverage
+      diff.contracts[0].functions[0].metrics = [
+        {
+          key: "cpu_instructions",
+          base: { consumed: 1000, limit: 10000 },
+          head: { consumed: 1050, limit: 10000 },
+          delta: 50,
+          pct: 5,
+          regression: true, // Within threshold (not violating)
+        },
+        {
+          key: "memory_bytes",
+          base: { consumed: 500, limit: 5000 },
+          head: { consumed: 480, limit: 5000 },
+          delta: -20,
+          pct: -4,
+          regression: false,
+        },
+        {
+          key: "ledger_read_bytes",
+          base: { consumed: 2000, limit: 20000 },
+          head: { consumed: 2000, limit: 20000 },
+          delta: 0,
+          pct: 0,
+          regression: false,
+        },
+      ];
+
+      // Generate comment with no violations (all passed)
+      const comment = renderComment(diff, [], "main", "abcdef123");
+
+      // Assert success indicator - the actual implementation uses "All thresholds passed"
+      expect(comment).toContain("**All thresholds passed**");
+
+      // Assert success status emoji
+      expect(comment).toContain("🟢");
+
+      // Assert no failure/warning indicators
+      expect(comment).not.toContain("### ❌ Violations");
+      expect(comment).not.toContain("threshold violation");
+
+      // Verify the report title
+      expect(comment).toContain("## 🟢 WeighIn Benchmark Report");
+    });
+
+    it("displays all passing metrics correctly without warnings", () => {
+      const diff = createMockDiff(false);
+      diff.contracts[0].functions[0].metrics = [
+        {
+          key: "cpu_instructions",
+          base: { consumed: 5000, limit: 50000 },
+          head: { consumed: 5000, limit: 50000 },
+          delta: 0,
+          pct: 0,
+          regression: false,
+        },
+        {
+          key: "memory_bytes",
+          base: { consumed: 3000, limit: 30000 },
+          head: { consumed: 3000, limit: 30000 },
+          delta: 0,
+          pct: 0,
+          regression: false,
+        },
+      ];
+
+      const comment = renderComment(diff, [], "main", "abcdef123");
+
+      // Verify passing metrics are shown with neutral indicators
+      expect(comment).toContain("⚪");
+      expect(comment).toContain("**All thresholds passed**");
+
+      // Ensure no failure state
+      expect(comment).not.toContain("threshold violation");
+    });
+  });
+
+  describe("Issue #368: Test Failure Alert When Thresholds Are Violated", () => {
+    it("displays clear failure alert for single threshold violation", () => {
+      const diff = createMockDiff(true);
+
+      // Create a single violation
+      const violation: Violation = {
+        contract_id: "contract-a",
+        function_name: "test-fn",
+        metric: "cpu_instructions",
+        delta: 500,
+        pct: 25,
+        rule: "max_allowed_increase_10_percent",
+        message: "CPU instructions exceeded threshold by 15%",
+      };
+
+      const comment = renderComment(diff, [violation], "main", "abcdef123");
+
+      // Assert failure header - actual implementation uses "WeighIn Benchmark Report"
+      expect(comment).toContain("## 🔴 WeighIn Benchmark Report");
+
+      // Assert failure indicator with violation count
+      expect(comment).toContain("**1 threshold violation**");
+
+      // Assert violations section exists
+      expect(comment).toContain("### ❌ Violations");
+
+      // Assert the specific violation message
+      expect(comment).toContain("CPU instructions exceeded threshold by 15%");
+
+      // Verify the metric row shows failure indicator
+      expect(comment).toContain("🔴 | CPU Instructions");
+    });
+
+    it("displays clear failure alerts for multiple threshold violations", () => {
+      const diff = createMockDiff(true);
+
+      // Add multiple metrics with violations
+      diff.contracts[0].functions[0].metrics = [
+        {
+          key: "cpu_instructions",
+          base: { consumed: 1000, limit: 10000 },
+          head: { consumed: 1500, limit: 10000 },
+          delta: 500,
+          pct: 50,
+          regression: true,
+        },
+        {
+          key: "memory_bytes",
+          base: { consumed: 2000, limit: 20000 },
+          head: { consumed: 2800, limit: 20000 },
+          delta: 800,
+          pct: 40,
+          regression: true,
+        },
+        {
+          key: "ledger_write_bytes",
+          base: { consumed: 500, limit: 5000 },
+          head: { consumed: 450, limit: 5000 },
+          delta: -50,
+          pct: -10,
+          regression: false, // This one passes
+        },
+      ];
+
+      // Create multiple violations
+      const violations: Violation[] = [
+        {
+          contract_id: "contract-a",
+          function_name: "test-fn",
+          metric: "cpu_instructions",
+          delta: 500,
+          pct: 50,
+          rule: "max_allowed_increase_10_percent",
+          message: "CPU instructions increased by 50%, exceeding 10% limit",
+        },
+        {
+          contract_id: "contract-a",
+          function_name: "test-fn",
+          metric: "memory_bytes",
+          delta: 800,
+          pct: 40,
+          rule: "max_allowed_increase_20_percent",
+          message: "Memory consumption increased by 40%, exceeding 20% limit",
+        },
+      ];
+
+      const comment = renderComment(diff, violations, "main", "abcdef123");
+
+      // Assert failure header
+      expect(comment).toContain("## 🔴 WeighIn Benchmark Report");
+
+      // Assert multiple violations count
+      expect(comment).toContain("**2 threshold violations**");
+
+      // Assert violations section
+      expect(comment).toContain("### ❌ Violations");
+
+      // Assert both violation messages are present
+      expect(comment).toContain(
+        "CPU instructions increased by 50%, exceeding 10% limit",
+      );
+      expect(comment).toContain(
+        "Memory consumption increased by 40%, exceeding 20% limit",
+      );
+
+      // Verify both failing metric rows show failure indicators
+      expect(comment).toContain("🔴 | CPU Instructions");
+      expect(comment).toContain("🔴 | Memory Bytes");
+
+      // Verify passing metric is not marked as failure
+      expect(comment).toContain("🟢 | Ledger Write Bytes");
+    });
+
+    it("distinguishes between passing and failing metrics in same summary", () => {
+      const diff = createMockDiff(false);
+
+      // Mix of passing and failing metrics
+      diff.contracts[0].functions[0].metrics = [
+        {
+          key: "cpu_instructions",
+          base: { consumed: 1000, limit: 10000 },
+          head: { consumed: 2000, limit: 10000 },
+          delta: 1000,
+          pct: 100,
+          regression: true, // Failing
+        },
+        {
+          key: "memory_bytes",
+          base: { consumed: 500, limit: 5000 },
+          head: { consumed: 400, limit: 5000 },
+          delta: -100,
+          pct: -20,
+          regression: false, // Passing (improvement)
+        },
+        {
+          key: "ledger_read_bytes",
+          base: { consumed: 1500, limit: 15000 },
+          head: { consumed: 1500, limit: 15000 },
+          delta: 0,
+          pct: 0,
+          regression: false, // Passing (no change)
+        },
+      ];
+
+      const violation: Violation = {
+        contract_id: "contract-a",
+        function_name: "test-fn",
+        metric: "cpu_instructions",
+        delta: 1000,
+        pct: 100,
+        rule: "strict_zero_tolerance",
+        message: "CPU regression detected",
+      };
+
+      const comment = renderComment(diff, [violation], "main", "abcdef123");
+
+      // Failure indicator for violating metric
+      expect(comment).toContain("🔴 | CPU Instructions");
+
+      // Improvement indicator for reduced metric
+      expect(comment).toContain("🟢 | Memory Bytes");
+
+      // Neutral indicator for unchanged metric
+      expect(comment).toContain("⚪ | Ledger Read Bytes");
+
+      // Ensure only the violating metric is in violations section
+      expect(comment).toContain("### ❌ Violations");
+      expect(comment).toContain("CPU regression detected");
+
+      // Memory and Ledger metrics should not appear in violations
+      const violationsSection = comment.substring(
+        comment.indexOf("### ❌ Violations"),
+        comment.indexOf("###", comment.indexOf("### ❌ Violations") + 1),
+      );
+      expect(violationsSection).not.toContain("Memory");
+      expect(violationsSection).not.toContain("Ledger Read");
+    });
   });
 
   it("keeps primary evidence visible and folds verbose provenance into details", () => {

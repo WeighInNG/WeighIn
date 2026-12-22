@@ -1,8 +1,9 @@
+
 # Soroban simulation fixtures
 
 Run these commands from the repository root with the [contributor toolchain](../CONTRIBUTING.md#install)
 and a running protocol-28 standalone network. Build the example contracts with
-the reference crate's manifest and lockfile in an ignored build directory. When the Phase 1 is done you build the production contracts
+the reference crate's manifest and lockfile in an ignored build directory.
 
 ```bash
 set -e
@@ -38,3 +39,43 @@ committed dependency deployment. For an integration that needs existing
 accounts, replace the two public addresses with distinct funded accounts on
 your standalone ledger. WeighIn's simulation records authorization and does
 not establish that a production transaction has valid signatures.
+
+## SEP-41 token fixtures
+
+The `sep41-fixtures.json` file provides an example fixture declaration for
+measuring resource consumption of a SEP-41 token contract.
+
+The fixture references the following WASM artifact:
+
+```text
+target/wasm32v1-none/release/sep41_token.wasm
+```
+
+It defines three token operations:
+
+| Invocation | Contract function | Description |
+|---|---|---|
+| `balance` | `balance` | Reads the token balance of an account. |
+| `transfer` | `transfer` | Transfers tokens between two accounts. |
+| `approve` | `approve` | Approves a spender to transfer tokens up to a specified amount and expiration ledger. |
+
+Each invocation supplies the arguments required by the corresponding
+contract function, including Stellar addresses and integer values.
+
+The fixture can be supplied to the WeighIn CLI after the referenced contract
+WASM artifact has been built and is available at the declared path.
+
+Example:
+
+```bash
+node dist/cli.js examples/sep41-fixtures.json \
+  --output examples/target/sep41-results.json
+```
+
+The fixture declaration does not build or deploy the token contract.
+Ensure the referenced WASM artifact exists and that a compatible standalone
+Stellar RPC endpoint is running before executing the measurement.
+
+See the [CLI reference](../docs/CLI.md) and
+[fixture reference](../docs/FIXTURES.md) for additional configuration
+and fixture-format information.

@@ -302,7 +302,7 @@ export function parseArgs(
           throw new Error("Duplicate option: --base-fixtures");
         }
         const val = rawArgs[i + 1];
-        if (val === undefined || val.startsWith("--")) {
+        if (val === undefined || val.startsWith("--") || !val.trim()) {
           throw new Error("--base-fixtures requires a value");
         }
         baseFixturesPath = val;

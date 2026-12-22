@@ -7,6 +7,13 @@ const { diffBenchmarks } = require("../dist/diff");
 const { loadConfig, enforceThresholds } = require("../dist/threshold");
 const { renderComment } = require("../dist/comment");
 
+class UsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
 function printHelp() {
   process.stdout.write(
     "Usage: node scripts/diff-records.cjs <base.json> <head.json> [options]\\n\\n" +
@@ -28,23 +35,23 @@ function parseArgs(argv) {
       opts.help = true;
     } else if (arg === "--config" || arg === "--format" || arg === "--base-ref" || arg === "--head-sha") {
       const value = argv[i + 1];
-      if (!value || value.startsWith("-")) throw new Error(`${arg} requires a value`);
+      if (!value || value.startsWith("-")) throw new UsageError(`${arg} requires a value`);
       i += 1;
       if (arg === "--config") opts.config = value;
       if (arg === "--format") opts.format = value;
       if (arg === "--base-ref") opts.baseRef = value;
       if (arg === "--head-sha") opts.headSha = value;
     } else if (arg.startsWith("-")) {
-      throw new Error(`unknown option: ${arg}`);
+      throw new UsageError(`unknown option: ${arg}`);
     } else {
       positional.push(arg);
     }
   }
   if (!["json", "markdown", "table"].includes(opts.format)) {
-    throw new Error(`invalid --format value: ${opts.format}`);
+    throw new UsageError(`invalid --format value: ${opts.format}`);
   }
   if (!opts.help && positional.length !== 2) {
-    throw new Error("expected <base.json> <head.json>");
+    throw new UsageError("expected <base.json> <head.json>");
   }
   opts.base = positional[0];
   opts.head = positional[1];
@@ -108,10 +115,7 @@ if (require.main === module) {
     process.exitCode = result.status;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const argv = process.argv.slice(2);
-    const invalidArg = argv.some((arg) => arg.startsWith("-")) &&
-      (argv.includes("--format") || argv.includes("--config") || argv.includes("--base-ref") || argv.includes("--head-sha"));
     console.error(`Error: ${message}`);
-    process.exitCode = invalidArg ? 2 : 1;
+    process.exitCode = error instanceof UsageError ? 2 : 1;
   }
 }

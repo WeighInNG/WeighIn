@@ -59,6 +59,9 @@ jobs:
       - name: Run test suite
         run: npm test
 
+      - name: Run test coverage report
+        run: npm run test:coverage
+
       - name: Generate bundle
         run: npm run bundle
 

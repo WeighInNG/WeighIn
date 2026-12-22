@@ -726,29 +726,74 @@ export function renderComment(
       lines.push("");
     }
 
+   
     const sortedFunctions = [...contract.functions].sort(compareFunctions);
-    const visibleFunctionCount = 10;
-    if (sortedFunctions.length > visibleFunctionCount) {
-      for (const fn of sortedFunctions.slice(0, visibleFunctionCount)) {
-        lines.push(renderFunctionTable(fn));
+
+    // Identify benchmarks that have at least one threshold violation.
+    // Aggregate violations are reported separately and must not be
+    // attributed to an individual benchmark.
+    const hasViolation = (fn: FunctionDiff): boolean =>
+      sortedViolations.some(
+        (violation) =>
+          !violation.aggregate_id &&
+          contractLabel(violation as any) === contractLabel(contract) &&
+          violation.function_name === fn.function_name &&
+          violation.case_id === fn.case_id,
+      );
+
+    // Keep failing benchmark tables visible and collapse only passing ones.
+    const failingFunctions = sortedFunctions.filter(hasViolation);
+    const passingFunctions = sortedFunctions.filter(
+      (fn) => !hasViolation(fn),
+    );
+
+    // Preserve the existing secondary-metrics behaviour for large groups.
+    const renderFunctionGroup = (functions: FunctionDiff[]): void => {
+      const visibleFunctionCount = 10;
+
+      if (functions.length > visibleFunctionCount) {
+        for (const fn of functions.slice(0, visibleFunctionCount)) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+
+        lines.push("<details><summary>Secondary metrics</summary>");
         lines.push("");
+
+        for (const fn of functions.slice(visibleFunctionCount)) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+
+        lines.push("</details>");
+        lines.push("");
+      } else {
+        for (const fn of functions) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
       }
-      lines.push("<details><summary>Secondary metrics</summary>");
+    };
+
+    // Regressions and violations remain directly visible.
+    renderFunctionGroup(failingFunctions);
+
+    // Collapse passing benchmark details only when more than five pass.
+    if (passingFunctions.length > 5) {
+      lines.push(
+        "<details><summary>View Passing Benchmarks</summary>",
+      );
       lines.push("");
-      for (const fn of sortedFunctions.slice(visibleFunctionCount)) {
-        lines.push(renderFunctionTable(fn));
-        lines.push("");
-      }
+
+      renderFunctionGroup(passingFunctions);
+
       lines.push("</details>");
       lines.push("");
     } else {
-      for (const fn of sortedFunctions) {
-        lines.push(renderFunctionTable(fn));
-        lines.push("");
-      }
+      renderFunctionGroup(passingFunctions);
     }
-  }
 
+    
   // Known limitations footer
   lines.push("---");
   lines.push("");

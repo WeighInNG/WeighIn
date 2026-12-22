@@ -91,6 +91,26 @@ export function validateConfig(
   return parsed.data as WeighinConfig;
 }
 
+interface TomlParseError extends Error {
+  location?: {
+    start?: {
+      line?: number;
+      column?: number;
+    };
+  };
+}
+
+function formatTomlParseError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+
+  const { line, column } = (error as TomlParseError).location?.start ?? {};
+  const position =
+    typeof line === "number"
+      ? ` (line ${line}${typeof column === "number" ? `, column ${column}` : ""})`
+      : "";
+  return `${error.message}${position}`;
+}
+
 // ---------------------------------------------------------------------------
 // Loader
 // ---------------------------------------------------------------------------
@@ -106,13 +126,15 @@ export function loadConfig(configPath: string): WeighinConfig | null {
   const raw = fs.readFileSync(configPath, "utf8");
   try {
     return validateConfig(TOML.parse(raw), configPath);
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (
       error instanceof Error &&
       error.message.startsWith("Invalid WeighIn configuration")
     )
       throw error;
-    throw new Error(`Failed to parse TOML in ${configPath}: ${error.message}`);
+    throw new Error(
+      `Failed to parse TOML in ${configPath}: ${formatTomlParseError(error)}`,
+    );
   }
 }
 
@@ -123,13 +145,15 @@ export function loadConfigContent(
 ): WeighinConfig {
   try {
     return validateConfig(TOML.parse(content), sourcePath);
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (
       error instanceof Error &&
       error.message.startsWith("Invalid WeighIn configuration")
     )
       throw error;
-    throw new Error(`Failed to parse TOML in ${sourcePath}: ${error.message}`);
+    throw new Error(
+      `Failed to parse TOML in ${sourcePath}: ${formatTomlParseError(error)}`,
+    );
   }
 }
 

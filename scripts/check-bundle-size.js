@@ -32,32 +32,66 @@ function main() {
   let bundleRelPath = BUNDLE_REL_PATH;
   let thresholdMb = THRESHOLD_MB;
   let strict = false;
+  let pathSeen = false;
+  let maxMbSeen = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node scripts/check-bundle-size.js [--path <file>] [--max-mb <number>] [--strict]");
-      console.log("  --path <file>       Bundle file to check (default: bundled/index.js)");
-      console.log("  --max-mb <number>   Maximum bundle size in MB (default: 10)");
-      console.log("  --strict            Exit 1 when the bundle exceeds the threshold");
+      console.log(
+        "Usage: node scripts/check-bundle-size.js [--path <file>] [--max-mb <number>] [--strict]",
+      );
+      console.log(
+        "  --path <file>       Bundle file to check (default: bundled/index.js)",
+      );
+      console.log(
+        "  --max-mb <number>   Maximum bundle size in MB (default: 10)",
+      );
+      console.log(
+        "  --strict            Exit 1 when the bundle exceeds the threshold",
+      );
       console.log("  -h, --help          Show this help");
       process.exit(0);
     }
     if (arg === "--path") {
-      if (!argv[i + 1] || argv[i + 1].startsWith("-")) {
+      if (pathSeen) {
+        console.error("ERROR: --path specified more than once");
+        process.exit(1);
+      }
+      pathSeen = true;
+      const pathValue = argv[i + 1];
+      if (pathValue === undefined || pathValue.startsWith("-")) {
         console.error("ERROR: --path requires a file");
         process.exit(1);
       }
-      bundleRelPath = argv[++i];
+      if (pathValue.trim() === "") {
+        console.error("ERROR: --path value cannot be empty or whitespace-only");
+        process.exit(1);
+      }
+      bundleRelPath = pathValue;
+      i += 1;
     } else if (arg === "--max-mb") {
-      if (!argv[i + 1]) {
+      if (maxMbSeen) {
+        console.error("ERROR: --max-mb specified more than once");
+        process.exit(1);
+      }
+      maxMbSeen = true;
+      const maxMbValue = argv[i + 1];
+      if (maxMbValue === undefined) {
         console.error("ERROR: --max-mb requires a number");
         process.exit(1);
       }
-      thresholdMb = Number(argv[++i]);
+      if (maxMbValue.trim() === "") {
+        console.error(
+          "ERROR: --max-mb value cannot be empty or whitespace-only",
+        );
+        process.exit(1);
+      }
+      thresholdMb = Number(maxMbValue);
       if (!Number.isFinite(thresholdMb) || thresholdMb <= 0) {
         console.error("ERROR: --max-mb must be a finite number greater than 0");
         process.exit(1);
       }
+      i += 1;
     } else if (arg === "--strict") {
       strict = true;
     } else {
@@ -80,7 +114,9 @@ function main() {
   const exceedsThreshold = sizeBytes > thresholdBytes;
 
   console.log(`Bundle size check: ${bundleRelPath}`);
-  console.log(`  Size:      ${formatKB(sizeBytes)} KB (${formatMB(sizeBytes)} MB)`);
+  console.log(
+    `  Size:      ${formatKB(sizeBytes)} KB (${formatMB(sizeBytes)} MB)`,
+  );
   console.log(
     `  Threshold: ${formatKB(thresholdBytes)} KB (${formatMB(thresholdBytes)} MB)`,
   );

@@ -161,6 +161,16 @@ function main(argv) {
     return;
   }
 
+  // Validate arguments before reading files
+  for (const arg of argv) {
+    if (arg.startsWith("-") && arg !== "--no-color") {
+      process.stderr.write(`Error: Unknown option: ${arg}\n`);
+      process.stderr.write("Usage: node scripts/format-diff.js [--no-color] <raw-diff.json>\n");
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   const noColor = argv.includes("--no-color") || Boolean(process.env.NO_COLOR);
   const files = argv.filter((arg) => arg !== "--no-color");
   if (files.length !== 1) {

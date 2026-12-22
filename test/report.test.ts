@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { writeReportFile, generateFailureReport, benchmarkSummary } from "../src/report";
+import {
+  writeReportFile,
+  generateFailureReport,
+  benchmarkSummary,
+} from "../src/report";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";

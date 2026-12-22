@@ -33,14 +33,81 @@ weighin doctor --rpc-url http://localhost:8000/rpc
 
 ## Options
 
+
+## Options
+
 | Option | Description | Default |
 |---|---|---|
 | `--rpc-url <url>` | Stellar RPC endpoint to probe for health and network metadata | `http://localhost:8000/rpc` |
+| `--json` | Print the diagnostic report as formatted JSON instead of human-readable text | Disabled |
 | `--help`, `-h` | Display main CLI help | — |
 
 The CLI defaults `--rpc-url` to `http://localhost:8000/rpc`, so `weighin doctor`
 probes that endpoint unless another URL is supplied. Callers using the
 `runDoctor` API without an RPC URL get only the local environment checks.
+
+When `--json` is supplied, the command writes the diagnostic report to stdout
+as formatted JSON. The report contains a `checks` array and a `healthy`
+boolean indicating whether every diagnostic check passed.
+
+## JSON Output
+
+Use `--json` to receive machine-readable diagnostic results:
+
+```bash
+weighin doctor --json
+```
+
+To probe a specific RPC endpoint and receive JSON output:
+
+```bash
+weighin doctor --rpc-url http://localhost:8000/rpc --json
+```
+
+The JSON report follows this structure:
+
+```json
+{
+  "checks": [
+    {
+      "name": "Host platform",
+      "status": "pass",
+      "detail": "linux/x64"
+    },
+    {
+      "name": "Node.js",
+      "status": "pass",
+      "detail": "v24.0.0"
+    },
+    {
+      "name": "stellar CLI",
+      "status": "pass",
+      "detail": "stellar 28.1.0"
+    }
+  ],
+  "healthy": true
+}
+```
+
+The report has the following properties:
+
+| Property | Type | Description |
+|---|---|---|
+| `checks` | Array | Diagnostic checks performed by the doctor command. |
+| `checks[].name` | String | Human-readable name of the requirement being checked. |
+| `checks[].status` | String | Result of the check: `pass`, `fail`, or `unknown`. |
+| `checks[].detail` | String | Additional information about the check result. |
+| `checks[].remediation` | String (optional) | Suggested corrective action when a check fails or cannot be verified. |
+| `healthy` | Boolean | `true` when every diagnostic check passes; otherwise `false`. |
+
+A check with status `unknown` is not considered a successful check.
+
+The JSON output preserves the same diagnostic information as the
+human-readable report, making it suitable for CI automation, scripts,
+and other tools that need to inspect environment readiness.
+
+The command exits with code `0` when all checks pass and code `1` when
+one or more checks fail or cannot be verified.
 
 ## Diagnostic Checks
 

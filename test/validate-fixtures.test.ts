@@ -27,20 +27,32 @@ function withTempFixture(content: string, fn: (file: string) => void) {
 
 describe("scripts/validate-fixtures.js", () => {
   it("emits JSON for valid fixtures", () => {
-    const file = path.join(root, "tests/fixtures/source-account/source-account-fixtures.json");
-    const result = spawnSync(process.execPath, [script, "--json", file], { cwd: root, encoding: "utf8" });
+    const file = path.join(
+      root,
+      "tests/fixtures/source-account/source-account-fixtures.json",
+    );
+    const result = spawnSync(process.execPath, [script, "--json", file], {
+      cwd: root,
+      encoding: "utf8",
+    });
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ valid: true, file });
   });
 
   it("emits JSON for schema-invalid and malformed fixtures", () => {
     withTempFixture(JSON.stringify({ contracts: [] }), (file) => {
-      const result = spawnSync(process.execPath, [script, file, "--json"], { cwd: root, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [script, file, "--json"], {
+        cwd: root,
+        encoding: "utf8",
+      });
       expect(result.status).toBe(1);
       expect(JSON.parse(result.stdout).valid).toBe(false);
     });
     withTempFixture("{ not json", (file) => {
-      const result = spawnSync(process.execPath, [script, "--json", file], { cwd: root, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [script, "--json", file], {
+        cwd: root,
+        encoding: "utf8",
+      });
       expect(result.status).toBe(1);
       expect(JSON.parse(result.stdout).valid).toBe(false);
     });

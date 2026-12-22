@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  actionlint:
+    name: Lint GitHub Workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install checksum-verified actionlint
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint"
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+      - name: Run actionlint
+        run: actionlint
+
   lint-and-test:
     name: Lint, Typecheck, and Test
     runs-on: ubuntu-latest
@@ -57,6 +72,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run inventory:check
+      - run: npm run schemas:check
       - run: npm run links:check
 
   verify-build:

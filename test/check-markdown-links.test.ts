@@ -36,11 +36,16 @@ describe("getAnchors", () => {
     const file = path.join(dir, "anchors.md");
     fs.writeFileSync(
       file,
-      "# Hello World #\n## Unicode Café\n<a id=\"html-anchor\"></a>\n<div name=\"named-anchor\"></div>\n",
+      '# Hello World #\n## Unicode Café\n<a id="html-anchor"></a>\n<div name="named-anchor"></div>\n',
     );
     const relative = path.relative(root, file).replace(/\\/g, "/");
     expect([...getAnchors(relative)]).toEqual(
-      expect.arrayContaining(["hello-world", "unicode-café", "html-anchor", "named-anchor"]),
+      expect.arrayContaining([
+        "hello-world",
+        "unicode-café",
+        "html-anchor",
+        "named-anchor",
+      ]),
     );
   });
 
@@ -77,8 +82,12 @@ describe("validateMarkdownFile", () => {
     );
     expect(errors).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ error: expect.stringContaining("does not exist") }),
-        expect.objectContaining({ error: expect.stringContaining("Anchor #missing-anchor") }),
+        expect.objectContaining({
+          error: expect.stringContaining("does not exist"),
+        }),
+        expect.objectContaining({
+          error: expect.stringContaining("Anchor #missing-anchor"),
+        }),
       ]),
     );
   });

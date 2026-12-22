@@ -24,6 +24,18 @@ afterEach(() => {
   }
 });
 
+describe("build source", () => {
+  it("does not contain the unrelated facilitator script block", () => {
+    const source = fs.readFileSync(
+      path.join(__dirname, "..", "src", "build.ts"),
+      "utf8",
+    );
+
+    expect(source).not.toContain("languages.json");
+    expect(source).not.toContain("startFacilitator");
+  });
+});
+
 describe("validateCargoMetadata", () => {
   it("accepts valid workspace metadata with existing manifests", () => {
     const directory = makeTempDir();

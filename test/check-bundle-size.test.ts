@@ -9,10 +9,17 @@ const script = path.join(root, "scripts", "check-bundle-size.js");
 const dirs: string[] = [];
 
 function run(args: string[]) {
-  return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: "utf8" });
+  return spawnSync(process.execPath, [script, ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
 }
 
-afterEach(() => dirs.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+afterEach(() =>
+  dirs
+    .splice(0)
+    .forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })),
+);
 
 describe("check-bundle-size", () => {
   it("runs the default bundle check", () => {
@@ -53,5 +60,55 @@ describe("check-bundle-size", () => {
     const result = run(["--help"]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("--strict");
+  });
+
+  it("rejects empty --path value", () => {
+    const result = run(["--path", ""]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("empty or whitespace-only");
+  });
+
+  it("rejects whitespace-only --path value", () => {
+    const result = run(["--path", "   "]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("empty or whitespace-only");
+  });
+
+  it("rejects empty --max-mb value", () => {
+    const result = run(["--max-mb", ""]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("empty or whitespace-only");
+  });
+
+  it("rejects whitespace-only --max-mb value", () => {
+    const result = run(["--max-mb", "  "]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("empty or whitespace-only");
+  });
+
+  it("rejects duplicate --path flags", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "weighin-size-"));
+    dirs.push(dir);
+    const file = path.join(dir, "bundle.js");
+    fs.writeFileSync(file, "x");
+    const result = run(["--path", file, "--path", file]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--path specified more than once");
+  });
+
+  it("rejects duplicate --max-mb flags", () => {
+    const result = run(["--max-mb", "5", "--max-mb", "10"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--max-mb specified more than once");
+  });
+
+  it("accepts valid --path and --max-mb arguments", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "weighin-size-"));
+    dirs.push(dir);
+    const file = path.join(dir, "bundle.js");
+    fs.writeFileSync(file, "x".repeat(1024));
+    const result = run(["--path", file, "--max-mb", "1"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Status:    OK");
   });
 });

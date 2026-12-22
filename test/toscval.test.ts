@@ -17,6 +17,12 @@ describe("toScVal", () => {
     );
   });
 
+  it("rejects non-string string payloads", () => {
+    expect(() => toScVal({ type: "string", value: 123 })).toThrow(
+      "Invalid value for string: must be string",
+    );
+  });
+
   it("parses boolean true and false correctly", () => {
     const trueVal = toScVal({ type: "bool", value: true });
     expect(trueVal.switch().name).toBe("scvBool");
@@ -39,12 +45,28 @@ describe("toScVal", () => {
     expect(max.switch().name).toBe("scvU32");
     expect(max.u32()).toBe(4294967295);
 
-    const overflow = () =>
-      toScVal({ type: "u32", value: 4294967296 });
+    const overflow = () => toScVal({ type: "u32", value: 4294967296 });
     expect(overflow).toThrowError(TypeError);
     expect(overflow).toThrow(
       "Invalid value for u32: must be an integer from 0 to 4294967295",
     );
+  });
+
+  it("converts i32 boundary values and rejects values outside the range", () => {
+    const min = toScVal({ type: "i32", value: -2147483648 });
+    expect(min.switch().name).toBe("scvI32");
+    expect(min.i32()).toBe(-2147483648);
+
+    const max = toScVal({ type: "i32", value: 2147483647 });
+    expect(max.switch().name).toBe("scvI32");
+    expect(max.i32()).toBe(2147483647);
+
+    for (const value of [-2147483649, 2147483648, 1.5]) {
+      expect(() => toScVal({ type: "i32", value })).toThrowError(TypeError);
+      expect(() => toScVal({ type: "i32", value })).toThrow(
+        "Invalid value for i32: must be an integer from -2147483648 to 2147483647",
+      );
+    }
   });
 
   it("rejects empty or whitespace-only symbol values", () => {

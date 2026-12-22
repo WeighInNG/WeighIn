@@ -35,9 +35,7 @@ describe("parsePrMetadata", () => {
 
   it("rejects invalid repository and PR number fields", () => {
     for (const repository of ["", "   "]) {
-      const raw = JSON.stringify(
-        buildPrMetadata(repository, 27, headSha),
-      );
+      const raw = JSON.stringify(buildPrMetadata(repository, 27, headSha));
       expect(() => parsePrMetadata(raw, "WeighInNG/WeighIn")).toThrow();
     }
     for (const prNumber of [0, -1, 1.5]) {
