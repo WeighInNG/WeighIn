@@ -2,7 +2,7 @@
 
 Run these commands from the repository root with the [contributor toolchain](../CONTRIBUTING.md#install)
 and a running protocol-28 standalone network. Build the example contracts with
-the reference crate's manifest and lockfile in an ignored build directory. When the Phase 1 is done you build the production contracts
+the reference crate's manifest and lockfile in an ignored build directory.
 
 ```bash
 set -e
@@ -38,3 +38,15 @@ committed dependency deployment. For an integration that needs existing
 accounts, replace the two public addresses with distinct funded accounts on
 your standalone ledger. WeighIn's simulation records authorization and does
 not establish that a production transaction has valid signatures.
+
+## SEP-41 token benchmark
+
+`examples/sep41-fixtures.json` benchmarks a SEP-41 fungible token contract
+(`balance`, `transfer`, `approve`, `allowance`, `mint`, and `burn`
+invocations) against a compiled `sep41_token.wasm` binary. Point
+`wasm_path` at your built token WASM (or adjust the sample addresses for your
+standalone ledger) and run:
+
+```bash
+node dist/cli.js examples/sep41-fixtures.json --output examples/target/sep41-results.json
+```
