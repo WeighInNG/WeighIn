@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgs } from "../src/cli";
+import { HELP_TEXT, parseArgs } from "../src/cli";
 import { spawn } from "node:child_process";
 import path from "node:path";
 
@@ -135,6 +135,17 @@ describe("parseArgs local comparison mode", () => {
     expect(() =>
       parseArgs(["--base-fixtures", "base.json", "--json-stdout"]),
     ).toThrow("Cannot use --json-stdout with base fixtures comparison");
+  });
+});
+
+describe("HELP_TEXT", () => {
+  it("lists the --config and --base-fixtures options that parseArgs accepts", () => {
+    expect(HELP_TEXT).toMatch(/^ {2}--config <path>(\s|$)/m);
+    expect(HELP_TEXT).toMatch(/^ {2}--base-fixtures <path>(\s|$)/m);
+    expect(() => parseArgs(["--config", "./weighin.toml"])).not.toThrow();
+    expect(() =>
+      parseArgs(["--base-fixtures", "./base.json", "./head.json"]),
+    ).not.toThrow();
   });
 });
 
