@@ -52235,18 +52235,27 @@ var GlobalThresholdsSchema = external_exports.object({
   max_allowed_cpu_increase_pct: PercentageSchema.optional(),
   max_allowed_memory_increase_pct: PercentageSchema.optional()
 }).strict();
-var GlobalLimitsSchema = external_exports.partialRecord(
-  external_exports.enum(METRIC_KEYS),
-  PercentageSchema
-);
-var FunctionLimitsSchema = external_exports.partialRecord(
-  external_exports.enum(METRIC_KEYS),
-  PercentageSchema
-);
-var FunctionThresholdsSchema = external_exports.partialRecord(
-  external_exports.enum(METRIC_KEYS),
-  RuleValueSchema
-);
+function normalizeMetricKeys(schema) {
+  return external_exports.record(external_exports.string(), schema).transform((obj) => {
+    const normalized = {};
+    for (const [key, value] of Object.entries(obj)) {
+      normalized[key.toLowerCase()] = value;
+    }
+    return normalized;
+  }).refine(
+    (obj) => {
+      return Object.keys(obj).every(
+        (key) => METRIC_KEYS.includes(key)
+      );
+    },
+    {
+      message: "Invalid metric key"
+    }
+  );
+}
+var GlobalLimitsSchema = normalizeMetricKeys(PercentageSchema);
+var FunctionLimitsSchema = normalizeMetricKeys(PercentageSchema);
+var FunctionThresholdsSchema = normalizeMetricKeys(RuleValueSchema);
 var BenchmarkSelectorSchema = external_exports.object({
   fixture_id: external_exports.string().min(1).optional(),
   logical_id: external_exports.string().min(1).optional(),
@@ -71185,6 +71194,13 @@ function toScVal(arg) {
     case "bytes": {
       if (typeof val !== "string")
         throw new Error("Invalid value for bytes: must be valid hex");
+      if (val.startsWith("base64:")) {
+        const encoded2 = val.slice("base64:".length);
+        const bytes = Buffer.from(encoded2, "base64");
+        if (bytes.toString("base64") !== encoded2)
+          throw new Error("Invalid value for bytes: must be valid base64");
+        return types.ScVal.scvBytes(bytes);
+      }
       if (!/^[0-9a-fA-F]*$/.test(val))
         throw new Error("Invalid value for bytes: must be valid hex");
       if (val.length % 2 !== 0)
@@ -73211,25 +73227,42 @@ function renderComment(diff, violations, baseRef, headSha, policyOrigin) {
       lines.push("");
     }
     const sortedFunctions = [...contract.functions].sort(compareFunctions);
-    const visibleFunctionCount = 10;
-    if (sortedFunctions.length > visibleFunctionCount) {
-      for (const fn of sortedFunctions.slice(0, visibleFunctionCount)) {
-        lines.push(renderFunctionTable(fn));
+    const hasViolation = (fn) => sortedViolations.some(
+      (violation) => !violation.aggregate_id && contractLabel(violation) === contractLabel(contract) && violation.function_name === fn.function_name && violation.case_id === fn.case_id
+    );
+    const failingFunctions = sortedFunctions.filter(hasViolation);
+    const passingFunctions = sortedFunctions.filter((fn) => !hasViolation(fn));
+    const renderFunctionGroup = (functions) => {
+      const visibleFunctionCount = 10;
+      if (functions.length > visibleFunctionCount) {
+        for (const fn of functions.slice(0, visibleFunctionCount)) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+        lines.push("<details><summary>Secondary metrics</summary>");
         lines.push("");
+        for (const fn of functions.slice(visibleFunctionCount)) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
+        lines.push("</details>");
+        lines.push("");
+      } else {
+        for (const fn of functions) {
+          lines.push(renderFunctionTable(fn));
+          lines.push("");
+        }
       }
-      lines.push("<details><summary>Secondary metrics</summary>");
+    };
+    renderFunctionGroup(failingFunctions);
+    if (passingFunctions.length > 5) {
+      lines.push("<details><summary>View Passing Benchmarks</summary>");
       lines.push("");
-      for (const fn of sortedFunctions.slice(visibleFunctionCount)) {
-        lines.push(renderFunctionTable(fn));
-        lines.push("");
-      }
+      renderFunctionGroup(passingFunctions);
       lines.push("</details>");
       lines.push("");
     } else {
-      for (const fn of sortedFunctions) {
-        lines.push(renderFunctionTable(fn));
-        lines.push("");
-      }
+      renderFunctionGroup(passingFunctions);
     }
   }
   lines.push("---");

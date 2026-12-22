@@ -726,7 +726,6 @@ export function renderComment(
       lines.push("");
     }
 
-   
     const sortedFunctions = [...contract.functions].sort(compareFunctions);
 
     // Identify benchmarks that have at least one threshold violation.
@@ -743,9 +742,7 @@ export function renderComment(
 
     // Keep failing benchmark tables visible and collapse only passing ones.
     const failingFunctions = sortedFunctions.filter(hasViolation);
-    const passingFunctions = sortedFunctions.filter(
-      (fn) => !hasViolation(fn),
-    );
+    const passingFunctions = sortedFunctions.filter((fn) => !hasViolation(fn));
 
     // Preserve the existing secondary-metrics behaviour for large groups.
     const renderFunctionGroup = (functions: FunctionDiff[]): void => {
@@ -780,9 +777,7 @@ export function renderComment(
 
     // Collapse passing benchmark details only when more than five pass.
     if (passingFunctions.length > 5) {
-      lines.push(
-        "<details><summary>View Passing Benchmarks</summary>",
-      );
+      lines.push("<details><summary>View Passing Benchmarks</summary>");
       lines.push("");
 
       renderFunctionGroup(passingFunctions);
@@ -792,8 +787,8 @@ export function renderComment(
     } else {
       renderFunctionGroup(passingFunctions);
     }
+  }
 
-    
   // Known limitations footer
   lines.push("---");
   lines.push("");

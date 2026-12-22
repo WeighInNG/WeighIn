@@ -5,6 +5,9 @@ This document explains how WeighIn measures Soroban smart contract resource
 usage, compares pull request changes against a baseline revision, evaluates
 configured thresholds, and publishes benchmark reports.
 
+WeighIn resolves relative WASM paths from the fixture file's directory,
+independently of the caller's current working directory.
+
 ## System Overview
 
 WeighIn consists of four major components:

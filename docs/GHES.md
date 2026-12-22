@@ -1,3 +1,4 @@
+<!-- cspell:words GHES -->
 
 # Using WeighIn with GitHub Enterprise Server
 
