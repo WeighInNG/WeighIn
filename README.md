@@ -413,6 +413,10 @@ ledger header without editing TTL fields.
 [Known limitations](docs/KNOWN_LIMITATIONS.md) covers protocol/platform scope,
 state/auth/randomness, custom builds, fixture types, CLI and GitHub behavior.
 
+## Documentation Guides
+
+See the [CLI reference](docs/CLI.md) for command options and the [architecture guide](docs/architecture.md) for the measurement workflow.
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for installation, formatting, types, tests,
