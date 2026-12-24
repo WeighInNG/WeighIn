@@ -1,0 +1,61 @@
+{
+  "id": "sep41-token",
+  "contracts": [
+    {
+      "id": "sep41-token",
+      "wasm_path": "target/wasm32v1-none/release/sep41_token.wasm",
+      "invocations": [
+        {
+          "id": "balance",
+          "function_name": "balance",
+          "args": [
+            {
+              "type": "address",
+              "value": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
+            }
+          ]
+        },
+        {
+          "id": "transfer",
+          "function_name": "transfer",
+          "args": [
+            {
+              "type": "address",
+              "value": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
+            },
+            {
+              "type": "address",
+              "value": "GAORIEXSXJSXU56XLYKVKIDKXDEIP27EJWKN6IQXAWFL5ZXQAX7Z5PID"
+            },
+            {
+              "type": "i128",
+              "value": "10000000"
+            }
+          ]
+        },
+        {
+          "id": "approve",
+          "function_name": "approve",
+          "args": [
+            {
+              "type": "address",
+              "value": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
+            },
+            {
+              "type": "address",
+              "value": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+            },
+            {
+              "type": "i128",
+              "value": "50000000"
+            },
+            {
+              "type": "u32",
+              "value": 100000
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

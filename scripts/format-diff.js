@@ -22,6 +22,7 @@ function formatNumber(value) {
 
 function formatPercent(metric) {
   if (metric.pct === null) return "-";
+  if (metric.pct === 0 || Object.is(metric.pct, -0)) return "0.00%";
   return `${metric.pct >= 0 ? "+" : ""}${metric.pct.toFixed(2)}%`;
 }
 
@@ -29,15 +30,17 @@ function formatMetricRows(diff) {
   const rows = [];
 
   for (const contract of diff.contracts ?? []) {
-    const contractName =
-      contract.fixture_id ?? contract.logical_id ?? contract.contract_id ?? "unknown";
+    const contractName = contract.logical_id
+      ? `${contract.fixture_id ?? "unknown"} / ${contract.logical_id}`
+      : (contract.contract_id ?? "unknown");
 
     for (const func of contract.functions ?? []) {
       for (const metric of func.metrics ?? []) {
         const base = consumed(metric, "base");
         const head = consumed(metric, "head");
         const unavailable = metric.availability === "unavailable";
-        const delta = unavailable || metric.delta === null ? null : metric.delta;
+        const delta =
+          unavailable || metric.delta === null ? null : metric.delta;
         rows.push({
           context: `${contractName} / ${func.function_name}${func.case_id ? ` / ${func.case_id}` : ""}`,
           metric: metric.key,
@@ -54,8 +57,10 @@ function formatMetricRows(diff) {
 
   for (const aggregate of diff.aggregates ?? []) {
     for (const metric of aggregate.metrics ?? []) {
-      const base = typeof metric.base_consumed === "number" ? metric.base_consumed : null;
-      const head = typeof metric.head_consumed === "number" ? metric.head_consumed : null;
+      const base =
+        typeof metric.base_consumed === "number" ? metric.base_consumed : null;
+      const head =
+        typeof metric.head_consumed === "number" ? metric.head_consumed : null;
       const unavailable = metric.availability === "unavailable";
       rows.push({
         context: `aggregate / ${aggregate.name}`,
@@ -63,7 +68,7 @@ function formatMetricRows(diff) {
         base,
         head,
         delta: unavailable || metric.delta === null ? null : metric.delta,
-        change: unavailable ? "-" : metric.pct === null ? "-" : `${metric.pct >= 0 ? "+" : ""}${metric.pct.toFixed(2)}%`,
+        change: unavailable ? "-" : formatPercent(metric),
         unavailable,
         regression: !unavailable && metric.regression === true,
       });
@@ -75,6 +80,7 @@ function formatMetricRows(diff) {
 
 function formatSigned(value) {
   if (value === null) return "-";
+  if (value === 0 || Object.is(value, -0)) return "0";
   return value >= 0 ? `+${value}` : String(value);
 }
 
@@ -83,9 +89,14 @@ function pad(value, width) {
   return text.length >= width ? text : text + " ".repeat(width - text.length);
 }
 
-function formatDiff(diff, useColor = process.stdout.isTTY) {
+function formatDiff(
+  diff,
+  useColor = process.stdout.isTTY && !process.env.NO_COLOR,
+) {
   if (!diff || typeof diff !== "object" || !Array.isArray(diff.contracts)) {
-    throw new Error("Invalid diff JSON: expected an object with a contracts array");
+    throw new Error(
+      "Invalid diff JSON: expected an object with a contracts array",
+    );
   }
 
   const rows = formatMetricRows(diff);
@@ -121,7 +132,9 @@ function formatDiff(diff, useColor = process.stdout.isTTY) {
       formatSigned(row.delta),
       row.change,
     ];
-    let line = values.map((value, index) => pad(value, widths[index])).join("  ");
+    let line = values
+      .map((value, index) => pad(value, widths[index]))
+      .join("  ");
 
     if (useColor) {
       const color = row.unavailable
@@ -141,13 +154,36 @@ function formatDiff(diff, useColor = process.stdout.isTTY) {
 }
 
 function main(argv) {
-  if (argv.length !== 1) {
-    throw new Error("Usage: node scripts/format-diff.js <raw-diff.json>");
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(
+      "Usage: node scripts/format-diff.js [--no-color] <raw-diff.json>\n",
+    );
+    return;
   }
 
-  const file = argv[0];
+  // Validate arguments before reading files
+  for (const arg of argv) {
+    if (arg.startsWith("-") && arg !== "--no-color") {
+      process.stderr.write(`Error: Unknown option: ${arg}\n`);
+      process.stderr.write("Usage: node scripts/format-diff.js [--no-color] <raw-diff.json>\n");
+      process.exitCode = 1;
+      return;
+    }
+  }
+
+  const noColor = argv.includes("--no-color") || Boolean(process.env.NO_COLOR);
+  const files = argv.filter((arg) => arg !== "--no-color");
+  if (files.length !== 1) {
+    throw new Error(
+      "Usage: node scripts/format-diff.js [--no-color] <raw-diff.json>",
+    );
+  }
+
+  const file = files[0];
   const diff = JSON.parse(fs.readFileSync(file, "utf8"));
-  process.stdout.write(`${formatDiff(diff)}\n`);
+  process.stdout.write(
+    `${formatDiff(diff, !noColor && process.stdout.isTTY)}\n`,
+  );
 }
 
 if (require.main === module) {

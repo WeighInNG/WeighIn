@@ -72,16 +72,46 @@ weighin ./weighin-fixtures.json
 weighin ./weighin-fixtures.json ./results.json
 ```
 
+## Subcommands
+
+Validate a fixture file without contacting RPC or building contracts:
+
+```bash
+weighin validate ./weighin-fixtures.json
+```
+
+See the [fixture reference](FIXTURES.md) for the accepted fixture structure.
+
+Run environment diagnostics with the default RPC endpoint:
+
+```bash
+weighin doctor
+```
+
+An alternate endpoint can be supplied with `--rpc-url`:
+
+```bash
+weighin doctor --rpc-url http://localhost:8000/rpc
+```
+
+See the [doctor command reference](doctor.md) for the diagnostic checks and
+their remediation details.
+
 ## Command-Line Options
 
 The following options are supported by the current CLI implementation.
 
 | Option | Description | Default |
 |---|---|---|
+| `--fixtures <path>` | Path to the fixture declaration file; alternative to the first positional fixture argument | `weighin-fixtures.json` |
+| `--config <path>` | Path to the WeighIn TOML configuration file used for configuration and threshold evaluation | `weighin.toml` |
 | `--rpc-url <url>` | Standalone Stellar RPC endpoint | `http://localhost:8000/rpc` |
+| `--deployment-timeout-seconds <n>` | Per-transaction deployment and setup confirmation deadline; integer from 1 through 600 | `30` |
 | `--output <path>` | Results output file; use `-` for stdout | `weighin-results.json` |
 | `--helper-path <path>` | Path to an existing compatible native simulation helper | Automatically provisioned helper |
 | `--base-fixtures <path>` | Compare the supplied HEAD fixture set with a local BASE fixture set | Disabled |
+| `--dry-run` | Validate fixture/configuration and referenced WASM files offline, without RPC | Disabled |
+| `--json` | Print an empty JSON object and exit offline | Disabled |
 | `--json-stdout` | Write JSON measurement results to stdout | Disabled |
 | `--stdout` | Alias for `--json-stdout` | Disabled |
 | `--allow-cross-target-substitution` | Allow cross-target WASM substitution | Disabled |
@@ -139,6 +169,33 @@ weighin weighin-fixtures.json --output -
 
 When JSON stdout mode is enabled, diagnostic and progress messages are
 redirected to stderr so stdout contains the JSON result.
+
+`--json` is a separate offline command mode: it prints `{}` and exits without
+measuring contracts. `--json-stdout` (or its `--stdout` alias) instead writes
+the measurement result as JSON to stdout.
+
+### Offline Dry Run
+
+Validate the fixture, any present `weighin.toml` configuration, and referenced
+WASM files without making RPC requests:
+
+```bash
+weighin --dry-run ./weighin-fixtures.json
+```
+
+The fixture defaults to `weighin-fixtures.json`, and the configuration path
+defaults to `weighin.toml`.
+
+### Transaction Confirmation Deadline
+
+Set the maximum time in seconds to wait for each deployment or committed setup
+transaction to be confirmed:
+
+```bash
+weighin --deployment-timeout-seconds 60
+```
+
+The default is 30 seconds. The value must be an integer from 1 through 600.
 
 ### Local BASE/HEAD Comparison
 
@@ -370,7 +427,10 @@ The following conditions are rejected:
 - Unknown options.
 - Missing option values.
 - Duplicate scalar options such as `--rpc-url`, `--output`,
-  `--helper-path`, and `--base-fixtures`.
+  `--helper-path`, `--base-fixtures`, and
+  `--deployment-timeout-seconds`.
+- `--deployment-timeout-seconds` values that are not integers from 1 through
+  600.
 - Unexpected positional arguments.
 - Combining positional output paths with `--output`.
 - Combining JSON stdout mode with a file output path.

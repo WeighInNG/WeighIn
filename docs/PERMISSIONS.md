@@ -20,3 +20,4 @@ Use this permission block:
 ```yaml
 permissions:
   contents: read
+```

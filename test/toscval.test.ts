@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { toScVal } from "../src/measurement";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 
 describe("toScVal", () => {
   it("parses primitives", () => {
@@ -17,15 +17,64 @@ describe("toScVal", () => {
     );
   });
 
+  it("rejects non-string string payloads", () => {
+    expect(() => toScVal({ type: "string", value: 123 })).toThrow(
+      "Invalid value for string: must be string",
+    );
+  });
+
   it("parses boolean true and false correctly", () => {
     const trueVal = toScVal({ type: "bool", value: true });
     expect(trueVal.switch().name).toBe("scvBool");
+    expect(trueVal.b()).toBe(true);
 
     const falseVal = toScVal({ type: "bool", value: false });
     expect(falseVal.switch().name).toBe("scvBool");
+    expect(falseVal.b()).toBe(false);
 
     // Verify they encode to different XDR
     expect(trueVal.toXDR("base64")).not.toBe(falseVal.toXDR("base64"));
+  });
+
+  it("converts u32 boundary values and rejects overflow", () => {
+    const zero = toScVal({ type: "u32", value: 0 });
+    expect(zero.switch().name).toBe("scvU32");
+    expect(zero.u32()).toBe(0);
+
+    const max = toScVal({ type: "u32", value: 4294967295 });
+    expect(max.switch().name).toBe("scvU32");
+    expect(max.u32()).toBe(4294967295);
+
+    const overflow = () => toScVal({ type: "u32", value: 4294967296 });
+    expect(overflow).toThrowError(TypeError);
+    expect(overflow).toThrow(
+      "Invalid value for u32: must be an integer from 0 to 4294967295",
+    );
+  });
+
+  it("converts i32 boundary values and rejects values outside the range", () => {
+    const min = toScVal({ type: "i32", value: -2147483648 });
+    expect(min.switch().name).toBe("scvI32");
+    expect(min.i32()).toBe(-2147483648);
+
+    const max = toScVal({ type: "i32", value: 2147483647 });
+    expect(max.switch().name).toBe("scvI32");
+    expect(max.i32()).toBe(2147483647);
+
+    for (const value of [-2147483649, 2147483648, 1.5]) {
+      expect(() => toScVal({ type: "i32", value })).toThrowError(TypeError);
+      expect(() => toScVal({ type: "i32", value })).toThrow(
+        "Invalid value for i32: must be an integer from -2147483648 to 2147483647",
+      );
+    }
+  });
+
+  it("rejects empty or whitespace-only symbol values", () => {
+    for (const value of ["", "  ", "\t\n"]) {
+      expect(() => toScVal({ type: "symbol", value })).toThrow(
+        "Invalid value for symbol: must be a non-empty string",
+      );
+    }
   });
 
   it("rejects non-boolean values for Bool type", () => {
@@ -73,6 +122,17 @@ describe("toScVal", () => {
     expect(() => toScVal({ type: "u64", value: "invalid" })).toThrow(
       /Invalid value for u64/,
     );
+  });
+
+  it("converts negative i128 values to the matching signed ScVal", () => {
+    const value = "-5000000";
+    const actual = toScVal({ type: "i128", value });
+    const expected = nativeToScVal(BigInt(value), { type: "i128" });
+
+    expect(actual.switch().name).toBe("scvI128");
+    expect(actual.i128().hi().toString()).toBe("-1");
+    expect(actual.i128().lo().toString()).toBe("18446744073704551616");
+    expect(actual.toXDR("base64")).toBe(expected.toXDR("base64"));
   });
 
   it("parses addresses", () => {

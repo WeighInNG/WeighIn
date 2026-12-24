@@ -63,6 +63,7 @@ function validateMarkdownFile(docPath) {
   const errors = [];
 
   for (const match of content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+    const line = content.slice(0, match.index).split('\n').length;
     const rawTarget = match[1].trim();
     if (!rawTarget || /^https?:|^mailto:/.test(rawTarget)) continue;
 
@@ -74,6 +75,7 @@ function validateMarkdownFile(docPath) {
       if (!fs.existsSync(resolved)) {
         errors.push({
           source: docPath,
+          line,
           link: rawTarget,
           error: `Target file does not exist: ${targetRel}`,
         });
@@ -88,6 +90,7 @@ function validateMarkdownFile(docPath) {
       if (!anchors.has(normalizedAnchor)) {
         errors.push({
           source: docPath,
+          line,
           link: rawTarget,
           error: `Anchor #${anchor} not found in target ${resolvedDoc}`,
         });
@@ -123,7 +126,7 @@ if (require.main === module) {
   if (allErrors.length > 0) {
     console.error(`Found ${allErrors.length} link/anchor error(s):`);
     for (const e of allErrors) {
-      console.error(`  ${e.source}: [${e.link}] -> ${e.error}`);
+      console.error(`  ${e.source}:${e.line}: [${e.link}] -> ${e.error}`);
     }
     process.exit(1);
   } else {

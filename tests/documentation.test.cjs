@@ -5,6 +5,7 @@ const fs = require("node:fs"),
 const yaml = require("yaml"),
   TOML = require("toml");
 const { parseFixtures } = require("../dist/identity");
+const { toScVal } = require("../dist/measurement");
 const { validateConfig } = require("../dist/threshold");
 const root = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
@@ -70,6 +71,34 @@ test("README fixture and policy examples parse with the current public runtime A
   assert.equal(fixtures.contracts[0].invocations[0].function_name, "hello");
   for (const match of markdown.matchAll(/```toml\n([\s\S]*?)```/g))
     assert.doesNotThrow(() => validateConfig(TOML.parse(match[1])));
+});
+
+test("FIXTURES.md JSON examples parse with the current fixture schema", () => {
+  const markdown = read("docs/FIXTURES.md");
+  const examples = [...markdown.matchAll(/```json\n([\s\S]*?)```/g)];
+  assert.ok(
+    examples.length > 0,
+    "fixture documentation should include examples",
+  );
+  examples.forEach((match, index) => {
+    const fixtures = parseFixtures(match[1], "docs/FIXTURES.md");
+    for (const contract of fixtures.contracts) {
+      const invocations = [
+        ...contract.invocations,
+        ...(contract.setup_invocations ?? []),
+      ];
+      for (const invocation of invocations) {
+        for (const arg of invocation.args) {
+          if (!("binding" in arg)) {
+            assert.doesNotThrow(
+              () => toScVal(arg),
+              `JSON example ${index + 1}`,
+            );
+          }
+        }
+      }
+    }
+  });
 });
 
 test("documented Action inputs, outputs and workflow snippets use supported names", () => {

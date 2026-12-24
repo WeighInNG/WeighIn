@@ -14,14 +14,18 @@
     "provenance": "node scripts/package-provenance.cjs --verify",
     "inventory:generate": "npm run build && node dist/dependency-inventory.js",
     "inventory:check": "npm run build && node dist/dependency-inventory.js --check",
+    "schemas:check": "npm run build && node scripts/check-schemas.cjs",
+    "schemas:write": "npm run build && node scripts/check-schemas.cjs --write",
     "test": "npm run build && npm run build:setup-fixture && node --test --test-concurrency=1 tests/*.test.cjs && npm run test:vitest",
     "test:vitest": "vitest run --dir test",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch",
     "test:native": "npm run build && npm run build:setup-fixture && npm run build:helper && node --test tests/native/*.test.cjs",
     "build:setup-fixture": "stellar contract build --locked --optimize=true --manifest-path tests/fixtures/setup-invocations/Cargo.toml",
     "build:helper": "cargo +1.95.0 build --release --locked --manifest-path native/simulation/Cargo.toml --target-dir native/simulation/target --target x86_64-unknown-linux-gnu",
     "typecheck": "tsc --noEmit",
     "docs:check": "node scripts/check-markdown-links.cjs",
+    "links:check": "node scripts/check-links.js",
     "lint": "prettier --check src test \"tests/*.test.cjs\" \"tests/{support,experiments,native}/**/*.cjs\"",
     "spellcheck": "cspell \"README.md\" \"docs/**/*.md\"",
     "format": "prettier --write src test \"tests/*.test.cjs\" \"tests/{support,experiments,native}/**/*.cjs\""
@@ -36,6 +40,7 @@
   },
   "devDependencies": {
     "@types/node": "20.19.43",
+    "@vitest/coverage-v8": "4.1.12",
     "cspell": "^8.19.4",
     "esbuild": "0.25.6",
     "prettier": "^3.9.6",
@@ -64,6 +69,7 @@
     "provenance-manifest.json"
   ],
   "overrides": {
+    "vite": "7.3.8",
     "@stellar/stellar-sdk": {
       "axios": "1.20.0"
     }

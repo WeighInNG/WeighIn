@@ -19,6 +19,42 @@ describe("buildPrMetadata", () => {
 });
 
 describe("parsePrMetadata", () => {
+  it("accepts uppercase hexadecimal SHAs and trims the trusted repository", () => {
+    const raw = JSON.stringify(
+      buildPrMetadata("WeighInNG/WeighIn", 27, "A".repeat(40)),
+    );
+    expect(parsePrMetadata(raw, "  WeighInNG/WeighIn  ").headSha).toBe(
+      "A".repeat(40),
+    );
+  });
+
+  it("rejects non-object JSON payloads", () => {
+    expect(() => parsePrMetadata("[]", "WeighInNG/WeighIn")).toThrow();
+    expect(() => parsePrMetadata("null", "WeighInNG/WeighIn")).toThrow();
+  });
+
+  it("rejects invalid repository and PR number fields", () => {
+    for (const repository of ["", "   "]) {
+      const raw = JSON.stringify(buildPrMetadata(repository, 27, headSha));
+      expect(() => parsePrMetadata(raw, "WeighInNG/WeighIn")).toThrow();
+    }
+    for (const prNumber of [0, -1, 1.5]) {
+      const raw = JSON.stringify(
+        buildPrMetadata("WeighInNG/WeighIn", prNumber, headSha),
+      );
+      expect(() => parsePrMetadata(raw, "WeighInNG/WeighIn")).toThrow();
+    }
+  });
+
+  it("rejects malformed 40-character SHA values", () => {
+    for (const invalidSha of ["f".repeat(39), "f".repeat(41), "g".repeat(40)]) {
+      const raw = JSON.stringify(
+        buildPrMetadata("WeighInNG/WeighIn", 27, invalidSha),
+      );
+      expect(() => parsePrMetadata(raw, "WeighInNG/WeighIn")).toThrow();
+    }
+  });
+
   it("round-trips a producer artifact for the trusted repository", () => {
     const raw = JSON.stringify(
       buildPrMetadata("WeighInNG/WeighIn", 27, headSha),

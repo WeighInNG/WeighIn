@@ -2,21 +2,53 @@
 
 "use strict";
 
+function printHelp() {
+  process.stdout.write(
+    "Usage: node scripts/mock-rpc-response.js [cpu] [memory] [bytes] [options]\n\n" +
+      "Options:\n" +
+      "  --cpu NUMBER       CPU instructions\n" +
+      "  --memory NUMBER    Memory bytes\n" +
+      "  --bytes NUMBER     Transaction bytes\n" +
+      "  --id VALUE         JSON-RPC request id\n" +
+      "  -h, --help         Show this help text\n\n" +
+      "Positional: [cpu] [memory] [bytes]\n",
+  );
+}
+
 function parseArgs(argv) {
   const values = { cpu: 0, memory: 0, bytes: 0, id: 1 };
   const positional = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--cpu" || arg === "--memory" || arg === "--bytes" || arg === "--id") {
+    if (arg === "--help" || arg === "-h") {
+      printHelp();
+      process.exit(0);
+    }
+    if (
+      arg === "--cpu" ||
+      arg === "--memory" ||
+      arg === "--bytes" ||
+      arg === "--id"
+    ) {
       const key = arg.slice(2);
       const next = argv[i + 1];
       if (next === undefined) {
         throw new Error(`Missing value for ${arg}`);
       }
       if (key === "id") {
+        if (next.trim() === "") {
+          throw new Error(
+            `Invalid value for ${arg}: empty or whitespace-only string`,
+          );
+        }
         values.id = next;
       } else {
+        if (next.trim() === "") {
+          throw new Error(
+            `Invalid numeric value for ${arg}: empty or whitespace-only string`,
+          );
+        }
         const parsed = Number(next);
         if (!Number.isFinite(parsed) || parsed < 0) {
           throw new Error(`Invalid numeric value for ${arg}: ${next}`);
@@ -30,8 +62,18 @@ function parseArgs(argv) {
         throw new Error(`Missing value for --${name}`);
       }
       if (name === "id") {
+        if (rawValue.trim() === "") {
+          throw new Error(
+            `Invalid value for --${name}: empty or whitespace-only string`,
+          );
+        }
         values.id = rawValue;
       } else if (["cpu", "memory", "bytes"].includes(name)) {
+        if (rawValue.trim() === "") {
+          throw new Error(
+            `Invalid numeric value for --${name}: empty or whitespace-only string`,
+          );
+        }
         const parsed = Number(rawValue);
         if (!Number.isFinite(parsed) || parsed < 0) {
           throw new Error(`Invalid numeric value for --${name}: ${rawValue}`);
@@ -45,7 +87,18 @@ function parseArgs(argv) {
     }
   }
 
+  if (positional.length > 3) {
+    throw new Error(
+      "Expected at most 3 positional arguments: [cpu] [memory] [bytes]",
+    );
+  }
+
   for (let i = 0; i < Math.min(positional.length, 3); i += 1) {
+    if (positional[i].trim() === "") {
+      throw new Error(
+        `Invalid positional numeric value: empty or whitespace-only string`,
+      );
+    }
     const parsed = Number(positional[i]);
     if (!Number.isFinite(parsed) || parsed < 0) {
       throw new Error(`Invalid positional numeric value: ${positional[i]}`);
@@ -87,6 +140,8 @@ try {
 
   process.stdout.write(`${JSON.stringify(response, null, 2)}\n`);
 } catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(
+    `${error instanceof Error ? error.message : String(error)}\n`,
+  );
   process.exitCode = 1;
 }

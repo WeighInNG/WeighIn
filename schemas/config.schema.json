@@ -1,0 +1,1231 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/WeighInNG/WeighIn/schemas/config.schema.json",
+  "title": "WeighIn configuration (weighin.toml)",
+  "description": "Editor validation and completion for weighin.toml. Mirrors the zod schema in src/config.ts: unknown keys, unsupported rules and negative values are rejected by the loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Relative regression rules evaluated between BASE and HEAD.",
+      "properties": {
+        "global": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Global regression behaviour.",
+          "properties": {
+            "fail_on_any_regression": {
+              "type": "boolean",
+              "description": "Fail when any comparable metric increases."
+            },
+            "max_allowed_cpu_increase_pct": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum allowed CPU increase percentage."
+            },
+            "max_allowed_memory_increase_pct": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Maximum allowed memory increase percentage."
+            }
+          }
+        },
+        "functions": {
+          "type": "object",
+          "description": "Per-function rule overrides keyed by Soroban function name.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "description": "Rule per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "memory_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "historical_data_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "contract_data_hard_limit": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "tx_size_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "events_count": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "event_data_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "aggregates": {
+          "type": "object",
+          "description": "Per-aggregate rule overrides keyed by aggregate name.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "description": "Rule per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "memory_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "historical_data_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "contract_data_hard_limit": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "tx_size_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "events_count": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "event_data_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Absolute maximum HEAD consumption.",
+      "properties": {
+        "global": {
+          "type": "object",
+          "description": "Absolute limit per metric key.",
+          "additionalProperties": false,
+          "properties": {
+            "cpu_instructions": {
+              "type": "number",
+              "minimum": 0
+            },
+            "memory_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "ledger_read_entries": {
+              "type": "number",
+              "minimum": 0
+            },
+            "ledger_read_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "ledger_write_entries": {
+              "type": "number",
+              "minimum": 0
+            },
+            "ledger_write_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "historical_data_read_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "contract_data_hard_limit": {
+              "type": "number",
+              "minimum": 0
+            },
+            "tx_size_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "events_count": {
+              "type": "number",
+              "minimum": 0
+            },
+            "event_data_bytes": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "functions": {
+          "type": "object",
+          "description": "Absolute limits keyed by Soroban function name.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "description": "Absolute limit per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "type": "number",
+                "minimum": 0
+              },
+              "memory_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "historical_data_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "contract_data_hard_limit": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tx_size_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "events_count": {
+                "type": "number",
+                "minimum": 0
+              },
+              "event_data_bytes": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "aggregates": {
+          "type": "object",
+          "description": "Absolute limits keyed by aggregate name.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "description": "Absolute limit per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "type": "number",
+                "minimum": 0
+              },
+              "memory_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "historical_data_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "contract_data_hard_limit": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tx_size_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "events_count": {
+                "type": "number",
+                "minimum": 0
+              },
+              "event_data_bytes": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "aggregates": {
+      "type": "object",
+      "description": "Aggregate budgets that group benchmark members.",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["members"],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["function_name"],
+              "properties": {
+                "fixture_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "logical_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "function_name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "case_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "description": "Absolute limit per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "type": "number",
+                "minimum": 0
+              },
+              "memory_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_entries": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ledger_write_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "historical_data_read_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "contract_data_hard_limit": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tx_size_bytes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "events_count": {
+                "type": "number",
+                "minimum": 0
+              },
+              "event_data_bytes": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "thresholds": {
+            "type": "object",
+            "description": "Rule per metric key.",
+            "additionalProperties": false,
+            "properties": {
+              "cpu_instructions": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "memory_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_entries": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "ledger_write_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "historical_data_read_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "contract_data_hard_limit": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "tx_size_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "events_count": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              },
+              "event_data_bytes": {
+                "oneOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Percentage cap, e.g. 5."
+                  },
+                  {
+                    "enum": ["ignore", "strict_zero_tolerance"],
+                    "description": "Named policy."
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+                    "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "metricKey": {
+      "enum": [
+        "cpu_instructions",
+        "memory_bytes",
+        "ledger_read_entries",
+        "ledger_read_bytes",
+        "ledger_write_entries",
+        "ledger_write_bytes",
+        "historical_data_read_bytes",
+        "contract_data_hard_limit",
+        "tx_size_bytes",
+        "events_count",
+        "event_data_bytes"
+      ]
+    },
+    "percentage": {
+      "type": "number",
+      "minimum": 0
+    },
+    "rule": {
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "description": "Percentage cap, e.g. 5."
+        },
+        {
+          "enum": ["ignore", "strict_zero_tolerance"],
+          "description": "Named policy."
+        },
+        {
+          "type": "string",
+          "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+          "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+        }
+      ]
+    },
+    "metricLimits": {
+      "type": "object",
+      "description": "Absolute limit per metric key.",
+      "additionalProperties": false,
+      "properties": {
+        "cpu_instructions": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memory_bytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ledger_read_entries": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ledger_read_bytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ledger_write_entries": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ledger_write_bytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "historical_data_read_bytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "contract_data_hard_limit": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tx_size_bytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "events_count": {
+          "type": "number",
+          "minimum": 0
+        },
+        "event_data_bytes": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "metricRules": {
+      "type": "object",
+      "description": "Rule per metric key.",
+      "additionalProperties": false,
+      "properties": {
+        "cpu_instructions": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "memory_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "ledger_read_entries": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "ledger_read_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "ledger_write_entries": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "ledger_write_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "historical_data_read_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "contract_data_hard_limit": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "tx_size_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "events_count": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        },
+        "event_data_bytes": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "description": "Percentage cap, e.g. 5."
+            },
+            {
+              "enum": ["ignore", "strict_zero_tolerance"],
+              "description": "Named policy."
+            },
+            {
+              "type": "string",
+              "pattern": "^allow_[0-9]+(\\.[0-9]+)?_percent_increase$",
+              "description": "Named percentage allowance, e.g. allow_10_percent_increase."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

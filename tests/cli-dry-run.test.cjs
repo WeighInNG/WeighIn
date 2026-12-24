@@ -97,6 +97,51 @@ test("CLI --dry-run succeeds with a custom fixtures path and without weighin.tom
   assert.equal(result.stderr, "");
 });
 
+test("CLI --dry-run succeeds with an explicit custom config path", (t) => {
+  const cwd = makeTempDir(t);
+  writeSampleWorkspace(cwd, { toml: null });
+  fs.mkdirSync(path.join(cwd, "policies"), { recursive: true });
+  fs.writeFileSync(
+    path.join(cwd, "policies", "strict.toml"),
+    "[thresholds.global]\nfail_on_any_regression = true\n",
+    "utf8",
+  );
+
+  const result = run(cwd, "--dry-run", "--config", "policies/strict.toml");
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "✔ Configuration and fixtures are valid");
+  assert.equal(result.stderr, "");
+});
+
+test("CLI --dry-run fails when an explicit custom config path does not exist", (t) => {
+  const cwd = makeTempDir(t);
+  writeSampleWorkspace(cwd, { toml: null });
+
+  const result = run(cwd, "--dry-run", "--config", "policies/missing.toml");
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Config file not found: policies\/missing\.toml/);
+  assert.equal(result.stdout, "");
+});
+
+test("CLI BASE/HEAD comparison fails when an explicit custom config path does not exist", (t) => {
+  const cwd = makeTempDir(t);
+  writeSampleWorkspace(cwd, { toml: null });
+
+  const result = run(
+    cwd,
+    "--base-fixtures",
+    "weighin-fixtures.json",
+    "--config",
+    "policies/missing.toml",
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Config file not found: policies\/missing\.toml/);
+  assert.equal(result.stdout, "");
+});
+
 test("CLI --dry-run fails on invalid weighin.toml syntax", (t) => {
   const cwd = makeTempDir(t);
   writeSampleWorkspace(cwd, {

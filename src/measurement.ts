@@ -283,12 +283,28 @@ export function toScVal(arg: InvocationArg): xdr.ScVal {
   const val = arg.value;
   switch (type) {
     case "symbol":
+      if (typeof val !== "string" || !val.trim()) {
+        throw new Error("Invalid value for symbol: must be a non-empty string");
+      }
       return xdr.ScVal.scvSymbol(val);
     case "string":
+      if (typeof val !== "string") {
+        throw new Error("Invalid value for string: must be string");
+      }
       return xdr.ScVal.scvString(val);
     case "u32":
+      if (!Number.isInteger(val) || val < 0 || val > 0xffffffff) {
+        throw new TypeError(
+          "Invalid value for u32: must be an integer from 0 to 4294967295",
+        );
+      }
       return xdr.ScVal.scvU32(val);
     case "i32":
+      if (!Number.isInteger(val) || val < -2147483648 || val > 2147483647) {
+        throw new TypeError(
+          "Invalid value for i32: must be an integer from -2147483648 to 2147483647",
+        );
+      }
       return xdr.ScVal.scvI32(val);
     case "bool":
       if (typeof val !== "boolean")
@@ -526,29 +542,6 @@ function isTransactionHash(value: unknown): value is string {
   return typeof value === "string" && TX_HASH_PATTERN.test(value);
 }
 
-// Render an endpoint for diagnostics without exposing userinfo or query values.
-function safeEndpoint(rpcUrl: string): string {
-  try {
-    const url = new URL(rpcUrl);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    return "[invalid endpoint]";
-  }
-}
-
-// Strip endpoint credentials from a captured transport message before reporting.
-function scrubEndpoint(message: string, rpcUrl: string): string {
-  return message
-    .split(rpcUrl)
-    .join(safeEndpoint(rpcUrl))
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s/]+@/gi, "$1")
-    .replace(/([?&][^=&\s]+)=([^&\s]*)/g, "$1=REDACTED");
-}
-
 function hashLabel(hash: unknown): string {
   return isTransactionHash(hash) ? hash : "none";
 }
@@ -576,7 +569,7 @@ async function submitAndConfirm(
       throw signal.reason || new Error(`${phase} cancelled`);
     }
     throw new Error(
-      `${phase} submission failed at ${safeEndpoint(rpcUrl)}: ${scrubEndpoint(String(err?.message ?? err), rpcUrl)}`,
+      `${phase} submission failed at ${sanitizeEndpoint(rpcUrl)}: ${redactEndpointSecrets(String(err?.message ?? err), rpcUrl)}`,
     );
   }
   const status = submission?.status as string;
@@ -805,7 +798,9 @@ export function assertReusableTtl(args: {
   assertValidMinTtl(minTtlLedgers);
   if (
     typeof liveUntilLedgerSeq !== "number" ||
-    typeof latestLedger !== "number"
+    !Number.isFinite(liveUntilLedgerSeq) ||
+    typeof latestLedger !== "number" ||
+    !Number.isFinite(latestLedger)
   ) {
     throw new Error(
       `Deployment probe returned no TTL metadata for the ${label} of ${contractId}; cannot verify the ${minTtlLedgers}-ledger minimum window`,
@@ -1040,31 +1035,13 @@ function assertSupportedSetupAuthorization(
   }
 }
 
-// Poll transaction completion for a committed setup invocation (bounded attempts).
-async function waitForSetupTransaction(
-  server: rpc.Server,
-  txHash: string,
-  signal?: AbortSignal,
-): Promise<rpc.Api.GetTransactionResponse> {
-  for (let i = 0; i < 30; i++) {
-    if (signal?.aborted) {
-      throw signal.reason || new Error("Transaction confirmation cancelled");
-    }
-    const tx = await server.getTransaction(txHash);
-    if (tx.status !== "NOT_FOUND") {
-      return tx;
-    }
-    await waitForTransactionPoll(TRANSACTION_POLL_INTERVAL_MS, signal);
-  }
-  throw new Error(`Transaction ${txHash} not found after 30 seconds`);
-}
-
 // Submit a prepared setup transaction and require a confirmed SUCCESS.
 async function submitSetupAndConfirmWithHash(
   server: rpc.Server,
   prepared: Transaction,
   phase: string,
   rpcUrl: string,
+  timeoutSeconds: number,
   signal?: AbortSignal,
 ): Promise<{
   confirmed: rpc.Api.GetSuccessfulTransactionResponse;
@@ -1081,7 +1058,7 @@ async function submitSetupAndConfirmWithHash(
       throw signal.reason || new Error(`${phase} cancelled`);
     }
     throw new Error(
-      `${phase} submission failed at ${safeEndpoint(rpcUrl)}: ${scrubEndpoint(String(err?.message ?? err), rpcUrl)}`,
+      `${phase} submission failed at ${sanitizeEndpoint(rpcUrl)}: ${redactEndpointSecrets(String(err?.message ?? err), rpcUrl)}`,
     );
   }
   const status = submission?.status as string;
@@ -1105,9 +1082,11 @@ async function submitSetupAndConfirmWithHash(
       `${phase} submission returned an invalid response (status=${status}): missing or invalid transaction hash`,
     );
   }
-  const confirmed = await waitForSetupTransaction(
+  const confirmed = await waitForTransaction(
     server,
     submission.hash,
+    phase,
+    timeoutSeconds,
     signal,
   );
   if (confirmed.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -1134,6 +1113,7 @@ export async function commitSetupInvocations(options: {
   setupInvocations: SetupInvocationSpec[];
   setupResults?: ReadonlyMap<string, SetupResult>;
   rpcUrl: string;
+  deploymentTimeoutSeconds?: number;
   signal?: AbortSignal;
 }): Promise<SetupInvocationReceipt[]> {
   const {
@@ -1144,8 +1124,10 @@ export async function commitSetupInvocations(options: {
     setupInvocations,
     setupResults,
     rpcUrl,
+    deploymentTimeoutSeconds = DEFAULT_DEPLOYMENT_TIMEOUT_SECONDS,
     signal,
   } = options;
+  validateDeploymentTimeoutSeconds(deploymentTimeoutSeconds);
   const receipts: SetupInvocationReceipt[] = [];
 
   for (let i = 0; i < setupInvocations.length; i++) {
@@ -1219,6 +1201,7 @@ export async function commitSetupInvocations(options: {
       prepared,
       phase,
       rpcUrl,
+      deploymentTimeoutSeconds,
       signal,
     );
 
@@ -1666,6 +1649,7 @@ async function measureWithKeyFile(
           setupInvocations,
           setupResults,
           rpcUrl: effectiveRpcUrl,
+          deploymentTimeoutSeconds: opts.deploymentTimeoutSeconds,
           signal: opts.signal,
         });
       }

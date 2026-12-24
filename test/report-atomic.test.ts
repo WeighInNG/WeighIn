@@ -16,6 +16,7 @@ vi.mock("fs", async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
+import * as core from "@actions/core";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -145,7 +146,8 @@ describe("writeReportFile atomic delivery", () => {
     );
   });
 
-  it("keeps the original write error when the cleanup also fails", () => {
+  it("reports a cleanup failure to core.warning without masking the original write error", () => {
+    const warning = vi.spyOn(core, "warning").mockImplementation(() => {});
     fs.writeFileSync(reportPath, "# Previous report\n");
     failAfterPartialWrite();
     vi.mocked(fs.unlinkSync).mockImplementationOnce(() => {
@@ -156,7 +158,12 @@ describe("writeReportFile atomic delivery", () => {
       writeReportFile("report.md", tempDir, "# New report\n"),
     ).toThrow(/Failed to write WeighIn report to .*report\.md: ENOSPC/);
 
+    expect(warning).toHaveBeenCalledTimes(1);
+    const message = String(warning.mock.calls[0][0]);
+    expect(message).toContain("Could not remove temporary report file");
+    expect(message).toContain("permission denied");
     expect(fs.readFileSync(reportPath, "utf8")).toBe("# Previous report\n");
+    warning.mockRestore();
   });
 
   it("does not leave a partial report when the write fails without a previous report", () => {

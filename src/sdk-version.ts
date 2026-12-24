@@ -68,7 +68,8 @@ export function findOwningLock(wasmPath: string): {
  */
 export function parseSdkVersionsFromLock(lockContent: string): string[] {
   const versions: string[] = [];
-  const blocks = lockContent.split(/(?=^\[\[package\]\])/m);
+  const normalized = lockContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const blocks = normalized.split(/(?=^\[\[package\]\])/m);
   for (const block of blocks) {
     if (!/^\[\[package\]\]\nname = "soroban-sdk"\n/.test(block)) continue;
     const m = block.match(/^version = "([^"]+)"/m);

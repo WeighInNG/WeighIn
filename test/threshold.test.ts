@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   enforceThresholds,
   GlobalThresholds,
+  resolveEffectivePolicy,
   WeighinConfig,
 } from "../src/threshold";
 import {
@@ -230,6 +231,28 @@ describe("enforceThresholds", () => {
       thresholds: { global: { max_allowed_cpu_increase_pct: 15 } },
     };
     expect(enforceThresholds(diff, configPass)).toEqual([]);
+  });
+
+  it("enforces the strict 0% instruction increase boundary", () => {
+    const config: WeighinConfig = {
+      thresholds: { global: { max_allowed_cpu_increase_pct: 0 } },
+    };
+
+    const oneInstructionIncrease = createMockDiff(
+      "cpu_instructions",
+      1,
+      1,
+      true,
+    );
+    expect(enforceThresholds(oneInstructionIncrease, config)).toHaveLength(1);
+
+    const identicalInstructionCount = createMockDiff(
+      "cpu_instructions",
+      0,
+      0,
+      false,
+    );
+    expect(enforceThresholds(identicalInstructionCount, config)).toEqual([]);
   });
 
   it("strict_zero_tolerance catches any regression", () => {
@@ -471,6 +494,89 @@ describe("enforceThresholds", () => {
           thresholds: { global: { max_allowed_cpu_increase_pct: 5 } },
         }),
       ).toEqual([]);
+    });
+
+    it("allows exactly a 100% increase (1000 -> 2000 off-by-one boundary check)", () => {
+      // 1000 -> 2000 is exactly a 100% increase and must pass.
+      const exactDiff = createBenchmarkDiff("cpu_instructions", 1000, 2000);
+      const exactMetric = exactDiff.contracts[0].functions[0].metrics.find(
+        (m) => m.key === "cpu_instructions",
+      )!;
+      expect(exactMetric.delta).toBe(1000);
+      expect(exactMetric.pct).toBe(100);
+
+      // Global CPU threshold (100%)
+      expect(
+        enforceThresholds(exactDiff, {
+          thresholds: { global: { max_allowed_cpu_increase_pct: 100 } },
+        }),
+      ).toEqual([]);
+
+      // Per-function named policy and numeric cap (100%)
+      expect(
+        enforceThresholds(exactDiff, {
+          thresholds: {
+            functions: {
+              "test-fn": { cpu_instructions: "allow_100_percent_increase" },
+            },
+          },
+        }),
+      ).toEqual([]);
+      expect(
+        enforceThresholds(exactDiff, {
+          thresholds: {
+            functions: { "test-fn": { cpu_instructions: 100 } },
+          },
+        }),
+      ).toEqual([]);
+    });
+
+    it("fails when a 100% threshold is exceeded (1000 -> 2001 is 100.1%, and 1000 -> 2010 is 101%)", () => {
+      // 1000 -> 2001 exceeds 100% (100.1% increase) and must fail.
+      const justOverDiff = createBenchmarkDiff("cpu_instructions", 1000, 2001);
+      const justOverMetric =
+        justOverDiff.contracts[0].functions[0].metrics.find(
+          (m) => m.key === "cpu_instructions",
+        )!;
+      expect(justOverMetric.delta).toBe(1001);
+      expect(justOverMetric.pct).toBeCloseTo(100.1, 10);
+
+      const justOverViolations = enforceThresholds(justOverDiff, {
+        thresholds: { global: { max_allowed_cpu_increase_pct: 100 } },
+      });
+      expect(justOverViolations).toHaveLength(1);
+      expect(justOverViolations[0]).toMatchObject({
+        contract_id: "contract-a",
+        function_name: "test-fn",
+        metric: "cpu_instructions",
+        delta: 1001,
+        pct: justOverMetric.pct,
+        rule: "allow_100_percent_increase",
+      });
+
+      // 1000 -> 2010 is a 101% increase and must also fail.
+      const overDiff = createBenchmarkDiff("cpu_instructions", 1000, 2010);
+      const overMetric = overDiff.contracts[0].functions[0].metrics.find(
+        (m) => m.key === "cpu_instructions",
+      )!;
+      expect(overMetric.delta).toBe(1010);
+      expect(overMetric.pct).toBeCloseTo(101, 10);
+      expect(
+        enforceThresholds(overDiff, {
+          thresholds: {
+            functions: {
+              "test-fn": { cpu_instructions: "allow_100_percent_increase" },
+            },
+          },
+        }),
+      ).toHaveLength(1);
+      expect(
+        enforceThresholds(overDiff, {
+          thresholds: {
+            functions: { "test-fn": { cpu_instructions: 100 } },
+          },
+        }),
+      ).toHaveLength(1);
     });
 
     it("fails when Base 100 -> Head 106 exceeds a 5% threshold", () => {
@@ -724,6 +830,36 @@ describe("enforceThresholds", () => {
           aggregateConfig,
         ),
       ).toEqual([]);
+    });
+
+    it("reports aggregate-only budgets as an active policy", () => {
+      const config: WeighinConfig = {
+        aggregates: {
+          "flow-cpu": {
+            members: [{ function_name: "test-fn" }],
+            limits: { cpu_instructions: 1000 },
+            thresholds: { memory_bytes: "strict_zero_tolerance" },
+          },
+        },
+      };
+      const diff = createBenchmarkDiff("cpu_instructions", 100, 100, config);
+
+      const policy = resolveEffectivePolicy(diff, config);
+
+      expect(policy.status).toBe("active");
+      expect(policy.report_only).toBe(false);
+      expect(policy.rules).toContainEqual({
+        target: "aggregate:flow-cpu",
+        metric: "cpu_instructions",
+        rule: "absolute_limit(1000)",
+        source: "aggregate",
+      });
+      expect(policy.rules).toContainEqual({
+        target: "aggregate:flow-cpu",
+        metric: "memory_bytes",
+        rule: "strict_zero_tolerance",
+        source: "aggregate",
+      });
     });
   });
 });

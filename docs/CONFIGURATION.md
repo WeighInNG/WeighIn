@@ -31,6 +31,24 @@ The GitHub Action uses the `config-path` input to select the policy file.
 If the configured file is absent, no regression thresholds are enforced.
 A missing policy must not be confused with a failed policy evaluation.
 
+### Editor completion and validation
+
+`schemas/config.schema.json` describes the `weighin.toml` structure in JSON
+Schema Draft-07, so editors can autocomplete and validate the file. Point an
+editor that understands the `#:schema` directive (for example Taplo for VS Code)
+at the schema with a single comment line at the top of `weighin.toml`:
+
+```toml
+#:schema ./schemas/config.schema.json
+
+[thresholds.global]
+fail_on_any_regression = true
+```
+
+The schema mirrors `src/config.ts`: unknown keys, unsupported rule strings and
+negative values are rejected by the loader, so the editor reports the same
+problems before the CLI runs.
+
 ## Configuration Structure
 
 WeighIn supports three main configuration sections:

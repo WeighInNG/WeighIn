@@ -21,7 +21,11 @@ function parseArgs(argv) {
       if (!argv[i + 1]) {
         throw new Error("--output requires a file path");
       }
-      output = argv[++i];
+      const value = argv[++i];
+      if (!value.trim() || value.startsWith("-")) {
+        throw new Error("--output requires a non-empty path not starting with '-'");
+      }
+      output = value;
     } else if (arg === "--help" || arg === "-h") {
       printHelp();
       process.exit(0);

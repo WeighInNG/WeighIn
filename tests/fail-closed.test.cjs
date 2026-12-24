@@ -114,6 +114,7 @@ function action(
   fixturesPath = "fixtures.json",
   setupFiles,
   baseRefInput = "main",
+  metadataPath = null,
 ) {
   const temporary =
     tmpRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), "weighin-action-unit-"));
@@ -184,6 +185,7 @@ function action(
           "INPUT_GITHUB-TOKEN": "",
           "INPUT_BASE-REF": baseRefInput,
           "INPUT_REPORT-PATH": reportPath || "",
+          ...(metadataPath ? { "INPUT_METADATA-PATH": metadataPath } : {}),
         },
       },
     );
@@ -213,6 +215,22 @@ function action(
       reportFilePath && fs.existsSync(reportFilePath)
         ? fs.readFileSync(reportFilePath, "utf8")
         : null;
+    const metadataFilePath = metadataPath
+      ? path.join(temporary, "head", metadataPath)
+      : null;
+    const metadataContent =
+      metadataFilePath && fs.existsSync(metadataFilePath)
+        ? fs.readFileSync(metadataFilePath, "utf8")
+        : null;
+    const metadataDirectory =
+      metadataFilePath && fs.existsSync(path.dirname(metadataFilePath))
+        ? path.dirname(metadataFilePath)
+        : null;
+    const metadataTemporaryFiles = metadataDirectory
+      ? fs
+          .readdirSync(metadataDirectory)
+          .filter((name) => name.endsWith(".tmp"))
+      : [];
     for (const kp of keyPaths) {
       if (kp.dirPath) {
         kp.dirExistsAfter = fs.existsSync(kp.dirPath);
@@ -226,6 +244,8 @@ function action(
       keyPaths,
       builds,
       reportContent,
+      metadataContent,
+      metadataTemporaryFiles,
     };
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
@@ -839,6 +859,28 @@ test("Action rejects a report-path symlink to the fixtures file and leaves it un
   assert.equal(result.status, 1);
   assert.match(result.summary, /symbolic link/);
   assert.ok(JSON.parse(result.reportContent).contracts.length > 0);
+});
+
+test("Action writes metadata-path JSON atomically with the expected contents", () => {
+  const result = action(
+    "metadata",
+    policy,
+    null,
+    "weighin-report.md",
+    "fixtures.json",
+    undefined,
+    "main",
+    "nested/pr-metadata.json",
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.ok(result.metadataContent, "expected metadata file to exist");
+  assert.deepEqual(JSON.parse(result.metadataContent), {
+    schemaVersion: 1,
+    repository: "WeighInNG/WeighIn",
+    prNumber: 42,
+    headSha: "unit-sha",
+  });
+  assert.deepEqual(result.metadataTemporaryFiles, []);
 });
 
 test("Action rejects report-path and metadata-path that resolve to the same file", () => {

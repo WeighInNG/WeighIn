@@ -1,236 +1,328 @@
-# Architecture
 
-WeighIn consists of a TypeScript GitHub Action, a measurement CLI/API, and a
-protocol-matched Rust simulation helper. The Action compares configured
-benchmarks between a fetched BASE revision and its existing HEAD checkout.
-The CLI measures existing WASMs and can compare two caller-supplied local
-fixture sets. It does not check out or build BASE/HEAD source revisions.
-[Evidence](EVIDENCE.md) records tested behavior; [limitations](KNOWN_LIMITATIONS.md)
-defines the supported scope.
+# WeighIn Architecture
 
-## Entry point and configuration
+This document explains how WeighIn measures Soroban smart contract resource
+usage, compares pull request changes against a baseline revision, evaluates
+configured thresholds, and publishes benchmark reports.
 
-`action.yml` executes `bundled/index.js` on Node 24. `src/action.ts::run` reads
-the declared inputs, resolves the existing GitHub workspace/cwd, and loads HEAD's
-policy from the configured TOML path (default `weighin.toml`). Missing optional
-policy means report-only. `loadConfig` validates known configuration keys/types;
-`validateConfig` rejects malformed/nonfinite/negative rules before measuring.
-Fixtures are parsed by `src/identity.ts::parseFixtures`, not the older generic
-fixture schema exported from `src/config.ts`.
+## System Overview
 
-The Action validates `base-ref` as a branch, tag, or commit SHA before network
-checks, builds, or deployment. Empty, whitespace-padded, option-like and invalid
-Git ref values fail with an input diagnostic. HEAD is built and measured first.
-BASE defaults to the PR base branch, otherwise `main`, or the supplied `base-ref`.
-The Action fetches that ref from `origin` with depth 1, then creates a detached
-worktree at `FETCH_HEAD`. This is not a merge-base calculation. BASE reads its own
-fixture file at the same relative path and builds and measures its own declarations. HEAD policy governs the resulting diff unless
-the caller opts into `trusted-policy-ref`/`trusted-policy-path`. In that mode
-the action reads the exact resolved commit from `origin`, validates it before
-measurement, and reports its revision and content hash; HEAD cannot replace it.
-The BASE worktree is registered as an owned temporary path and removed by the
-cancellation scope on success, failure, `SIGTERM` or `SIGINT`; HEAD remains the
-caller's checkout. Tracked child processes are terminated before that cleanup.
+WeighIn consists of four major components:
 
-## Contract build selection
+1. **GitHub Actions producer workflow** — starts the benchmark process with
+   read-only repository permissions.
+2. **WeighIn GitHub Action** — checks out BASE and HEAD revisions, builds
+   contracts, performs RPC simulations, extracts resource metrics, and
+   evaluates regression policies.
+3. **Artifact storage** — transports the generated report and pull request
+   metadata between independent GitHub Actions workflows.
+4. **Comment consumer workflow** — executes trusted workflow code with
+   permission to publish or update a pull request comment.
 
-`src/build-selection.ts` locates owning Cargo manifests from fixture paths,
-reads locked Cargo workspace metadata, and selects uniquely matching workspace
-cdylib packages by normalized WASM basename. Multiple declarations of a selected
-package share a build. Unknown/ambiguous packages fail before compilation.
+The standalone CLI is also available for measuring existing contract WASM
+artifacts locally. It does not perform the complete BASE/HEAD comparison or
+GitHub comment workflow.
 
-`src/build.ts::buildContracts` uses locked optimized `stellar contract build`
-with a fresh output directory, producing the modern `wasm32v1-none` artifact.
-The builder verifies CLI/Rust gates, optimization, pre/post temporary-storage
-write/fsync/read probes and fresh WASM headers before copying to declared paths.
-Actual tool versions/artifact hashes are logged. Per-revision Rustup resolution
-is preserved unless `rust-toolchain` supplies `RUSTUP_TOOLCHAIN`.
+## Pull Request Measurement Flow
 
-A custom shell command runs in each revision instead, or `skip-build: true`
-consumes prebuilt artifacts. These modes bypass default build guarantees; they
-cannot be selected together. The [build document](contract-build.md) describes
-the tested versions and storage bounds. The reference's temporary historical
-path alias receives modern bytes; it does not compile the obsolete target.
+The flowchart shows the major stages and the separate trusted comment
+workflow. The producer starts with the pull request HEAD already checked out;
+it fetches the target BASE ref and creates a detached worktree rather than
+checking out a merge base.
 
-## Two distinct identities
-
-### Logical identity
-
-`parseFixtures` derives the structured tuple:
-
-```text
-(fixture_id, logical_id, function_name, case_id)
+```mermaid
+flowchart TD
+    PR[Pull request opened or updated] --> Producer[Read-only producer workflow]
+    Producer --> Head[Validate checked-out HEAD]
+    Head --> BaseFetch[Fetch target BASE ref from origin]
+    BaseFetch --> BaseTree[Create detached BASE worktree]
+    BaseTree --> RPCCheck[Check RPC health and protocol compatibility]
+    RPCCheck --> BuildHead[Build HEAD contracts from HEAD fixtures]
+    BuildHead --> SimHead[Simulate HEAD invocations through Soroban RPC]
+    SimHead --> BuildBase[Build BASE contracts from BASE fixtures]
+    BuildBase --> SimBase[Simulate BASE invocations through Soroban RPC]
+    SimBase --> Pair[Validate and pair logical benchmark identities]
+    Pair --> Diff[Compute BASE-to-HEAD resource diffs]
+    Diff --> Threshold[Evaluate thresholds and absolute budgets]
+    Threshold --> Report[Generate report and versioned PR metadata]
+    Report --> Upload[Upload producer artifacts]
+    Upload --> Consumer[Trusted workflow downloads and validates artifacts]
+    Consumer --> Freshness[Confirm report matches current PR HEAD]
+    Freshness --> Comment[Create or update pull request comment]
 ```
 
-Fixture/contract/invocation `id` fields provide explicit scoped identities.
-Fallbacks are normalized workspace-relative fixture path, full fixture-relative
-WASM path, and canonical typed arguments. Top-level argument type names are
-lowercased; object keys are sorted; array order and values matter. Duplicate
-identities fail. Reports use logical fixture/contract/function/case labels.
-An explicit ID is the caller's assertion of continuity across revisions.
+The sequence below gives more detail about the component interactions.
 
-### Deployment/runtime identity
+```mermaid
+sequenceDiagram
+    autonumber
 
-`src/measurement.ts::runMeasurement` hashes the WASM. That hash determines the
-deployment salt; the address also depends on the deployer and standalone network
-ID. The same WASM may reuse a deployment; changed WASM can change the address.
-A reused deployment is checked before any benchmark is invoked: its instance
-entry and its contract-code entry must each have at least `minTtlLedgers`
-ledgers of TTL remaining (default 17,280, about one day at 5 s per ledger). A
-shorter window, a missing code entry or missing TTL metadata fails the run with
-an explicit error before any transaction is submitted. WeighIn does not extend
-TTLs, restore archived state or redeploy over an existing instance, so
-caller-owned state is never changed to hide an expiry. Extend the TTL
-externally or use a different deployer key.
-Upload, creation, and declared `setup_invocations` transactions are real
-submitted transactions signed by the deployer account. A generated private
-deployer key is shared across BASE/HEAD in a private temporary file.
-When multiple deployments or API calls in the same process share a deployer key, transaction
-sequence usage is serialized via same-process mutex locking keyed by network passphrase
-and deployer public account. Ownership is released on rejected or failed transactions so
-concurrent calls neither sign duplicate sequence numbers nor hang.
-When a contract declares `setup_invocations`, it deploys with a fresh random salt
-(refusing pre-existing instances) and prepares, validates source-account-only
-authorization, signs, submits, and confirms each setup invocation in order
-before dependent contracts or measured simulations run; setup consumption is
-never included in benchmark metrics. Submission classifies the RPC
-`sendTransaction` status before polling: `ERROR`
-and `TRY_AGAIN_LATER` fail immediately (no confirmation poll, no dependent
-upload/create step, and no hidden resubmission); `PENDING` or `DUPLICATE` with a
-valid hash use the existing confirmation path and must still confirm `SUCCESS`;
-any other or hash-less response fails closed. Failure diagnostics name the phase,
-status and hash instead of serializing the signed envelope or transaction result.
-`src/account.ts::ensureAccountReady` checks RPC account inclusion and uses local
-Friendbot when necessary. The current path assumes the standalone passphrase.
+    actor Developer
+    participant GitHub as GitHub Pull Request
+    participant Producer as WeighIn Producer Workflow
+    participant Action as WeighIn Action
+    participant Git as Git / Worktrees
+    participant Builder as Stellar Contract Builder
+    participant RPC as Stellar Quickstart RPC
+    participant Helper as Native Soroban Simulator
+    participant Policy as Threshold Evaluator
+    participant Artifact as GitHub Artifact Storage
+    participant Consumer as Comment Workflow
+    participant API as GitHub Pull Request API
 
-`src/endpoint.ts` is the shared diagnostic policy for the configured endpoint.
-CLI, Action and transport (`src/account.ts`, `src/simulation.ts`) diagnostics run
-URLs through it: scheme/host/port/path are preserved, userinfo is stripped, query
-values are redacted while keys remain, and fragments are dropped. Malformed input
-becomes `[invalid endpoint]`. The sanitized form is display-only; requests always
-use the configured endpoint unchanged.
+    Developer->>GitHub: Open or update pull request
+    GitHub->>Producer: Trigger pull_request workflow
+    Producer->>Action: Execute WeighIn Action
 
-Measurement records retain `wasm_sha256`, runtime `contract_id`, revision SHA and
-logical identities separately. Runtime addresses are diagnostics, not the diff
-key. `diffBenchmarks` therefore pairs changed WASM/address cases correctly without
-silently treating unrelated contracts as the same. See [identity](comparison-identity.md).
+    Note over Producer,Action: Producer uses read-only repository permissions
 
-## Simulation and resource extraction
+    Action->>Git: Read HEAD revision
+    Action->>Git: Validate HEAD workspace
+    Action->>Git: Fetch BASE reference from origin
+    Action->>Git: Create detached BASE worktree
 
-Each fixture invocation is converted to ScVals and sent to RPC simulation;
-benchmark invocation writes are not submitted or carried into subsequent cases.
-`src/simulation.ts::measureInvocation` captures the invocation's footprint and
-network configuration at the reported ledger, checks a matching ledger header,
-and requires every capture batch to agree. Discovered keys trigger recapture;
-ledger drift/incomplete state must resolve within 30 attempts. The exact observed
-captive-core JSON-RPC 404 has three bounded retries; arbitrary RPC errors do not.
+    Action->>RPC: Check RPC health and network compatibility
 
-The adapter provisions the packaged helper source with pinned Rust 1.95.0 and
-locked official `soroban-simulation`/`soroban-env-host` 28.0.1 dependencies, or
-validates an explicit executable override. Default support is Linux x64,
-protocol 28. The helper consumes immutable entries/config/header, recording auth
-and a zero seed, and returns consumed native CPU/memory plus resources/XDR.
-Archived entries and invalid/missing state fail.
+    Action->>Builder: Build HEAD contracts
+    Builder-->>Action: HEAD WASM artifacts
 
-The adapter requires full transaction-data XDR, return ScVal and ordered
-successful non-diagnostic event parity with RPC. RPC does not expose direct
-consumed CPU/memory. The helper's consumed cost-model values supply compute;
-RPC/native resource data supplies audited IO/events. No adjusted instruction
-budget is substituted for consumption.
+    Action->>RPC: Deploy and simulate HEAD fixtures
+    RPC->>Helper: Provide captured ledger state and simulation data
+    Helper-->>RPC: Native CPU and memory measurements
+    RPC-->>Action: Resource data and simulation results
 
-`src/measurement.ts::metricsFromSimulation` emits schema 5: eight measured resource fields and three
-unavailable fields with null values/reasons. Per-metric source/cap labels are
-validated against approved mappings. Caps are decoded from the same
-captured configuration; event count has no independent cap. Exact definitions
-and source locations are in [metric provenance](metric-provenance.md).
+    Action->>Builder: Build BASE contracts
+    Builder-->>Action: BASE WASM artifacts
 
-Provenance records helper/library/network/protocol identities, seed/auth/features,
-ledger, input/header/snapshot/full-config hashes, compute calibration and resource
-limit hashes. Different invocation snapshots may use different ledgers. This
-records environment differences; it does not freeze state across the suite.
+    Action->>RPC: Deploy and simulate BASE fixtures
+    RPC->>Helper: Provide captured ledger state and simulation data
+    Helper-->>RPC: Native CPU and memory measurements
+    RPC-->>Action: Resource data and simulation results
 
-The provenance also records the invoking source account. `src/measurement.ts`
-accepts an optional `invocationSourceAccount` for a single measured run, and
-`src/source-account.ts::measureSourceAccountEffects` measures one case under
-several source accounts while code, arguments, protocol, calibration and
-resource limits stay fixed. It refuses to report an effect when any held-fixed
-value differs and states whether the results stay comparable across accounts.
-See [source-account effects](source-account-effects.md).
+    Action->>Git: Remove temporary BASE worktree
 
-## Diff and policy
+    Action->>Action: Validate and pair benchmark identities
+    Action->>Action: Extract and normalize metrics
+    Action->>Action: Calculate BASE/HEAD differences
+    Action->>Policy: Evaluate relative thresholds and absolute limits
+    Policy-->>Action: Violations and evaluation result
 
-`src/record-schema.ts` provides the authoritative versioned schema and standalone
-runtime validator (`validateMeasurementRecord`, `validateMeasurementRecords`,
-`inspectMeasurementRecords`, and `getMeasurementRecordJsonSchema`) for saved
-measurement envelopes (`legacy`, `2`, `3`, `4`, and `5`; see
-[record schema](record-schema.md)). `src/diff.ts::diffBenchmarks` delegates record
-validation to `src/record-schema.ts`, validating all records including unmatched
-ones. Contracts pair by fixture/logical identity, invocations by function/case
-identity. It requires equal schemas and compatible compute/resource/source
-semantics. Ledger/full-config metadata can change while comparable calibration/caps
-remain constant. Mixed historical/current schemas fail explicitly; legacy records
-only retain their legacy runtime-address matching against other legacy records.
+    Action->>Action: Generate Markdown report
+    Action->>Action: Generate versioned PR metadata
+    Action->>Artifact: Make report and metadata available
+    Action-->>Producer: Return Action result
 
-Comparable deltas are HEAD minus BASE. Positive values mark regressions;
-negative values mark improvements. A zero baseline has null percentage, not an
-invented finite percentage. Percentage fields are floating display values;
-policy decisions use exact integer/decimal comparison in
-`src/percentage.ts`. Unavailable comparisons have null delta/percentage and a
-reason. New/removed contracts/cases are listed separately. The Action requires
-at least one matched benchmark, even with no thresholds.
+    Producer->>Artifact: Upload report and metadata artifacts
 
-`src/threshold.ts::enforceThresholds` applies HEAD's validated per-function and
-global relative rules and absolute HEAD caps. Per-function rules affect every
-matching case of that function. Relative limits compare decimal rule text
-exactly against safe-integer consumption counters; equality passes and unsafe
-counters fail closed. Requiring an unavailable metric, exceeding a cap/relative
-rule, or configuring a nonignored unmatched function is a failure. Explicit
-`ignore` opts out. Numeric caps equal to HEAD consumption pass.
+    Note over Artifact,Consumer: Separate workflow_run execution
 
-## Reporting and Action outcome
+    Artifact-->>Consumer: Download producer artifacts
+    Consumer->>Consumer: Validate report and PR metadata
+    Consumer->>API: Verify report freshness against current PR HEAD
+    API-->>Consumer: Current pull request revision
+    Consumer->>API: Create or update benchmark comment
+    API-->>Consumer: Comment operation result
+```
 
-`src/comment.ts::renderComment` renders logical identities, both runtime addresses,
-metric sources/caps, both revisions' provenance, deltas, additions/removals and
-violations. `src/report.ts` writes optional Markdown and PR metadata; metadata
-is written only for PR events. The same report goes to `GITHUB_STEP_SUMMARY`.
+## Measurement Pipeline
 
-The Markdown report is delivered atomically. `src/report.ts` writes the complete
-body to a temporary file it creates exclusively (`O_CREAT | O_EXCL`) in the
-destination directory, closes that handle and renames the temporary file over
-the destination. The destination is therefore replaced only after a complete
-write, so a failed or interrupted delivery keeps a previously published report
-and never publishes a partial one. Cleanup removes only the temporary file the
-failing run created; a concurrent writer's temporary file is never touched. A
-cleanup failure is reported as a warning and never masks the original write or
-rename error.
+The measurement pipeline consists of the following stages.
 
-The PR metadata artifact is versioned (`src/pr-metadata.ts`). The producer writes
-`schemaVersion`, the base `repository`, `prNumber` and `headSha`; a fork PR still
-records the base repository. The consumer validates the version, repository
-(case-insensitively against its trusted `github.context.repo`), positive integer
-PR number and 40-character hexadecimal SHA before any API mutation. Legacy
-unversioned metadata is explicitly rejected rather than inferred, so producer and
-consumer versions must be paired.
+### 1. Pull Request Trigger
 
-Before posting, the consumer (`src/comment-action.ts`, using `src/pr-freshness.ts`) compares the trusted `workflow_run.head_sha` with the live pull request head and skips a stale report with a visible reason. The artifact's `headSha` is only a consistency check: on `pull_request` events the producer measures the synthetic merge commit, so it must equal the run head or be a merge commit having it as a parent. It is never the trust anchor.
+The producer workflow runs when a pull request is opened or updated.
 
-The Action emits `result` and `diff-json` before failing a valid policy violation.
-It retains a validated diff if a later report-file or job-summary write fails,
-while preserving the delivery error as the failure diagnostic. Failures before a
-valid comparison emit `fail` and `{}`; they never reuse a diff from another run.
-There is no successful no-baseline fallback. Optional direct-comment failure is
-warning-only.
+The workflow executes with read-only repository permissions. This prevents
+untrusted pull request code from receiving permission to modify pull requests
+or access privileged write operations.
 
-The separate `comment/` Action runs `bundled/comment-action.js` resolved from
-the Action installation, independently of the caller's current working
-directory. Report and metadata paths are resolved from the caller's working
-directory. It reads and validates downloaded report/PR metadata, then creates or
-updates the comment carrying `<!-- weighin-report -->`. It fails on missing
-artifacts, invalid metadata or API failure. The Node behavior suite copies only the Action definition and bundle into a
-separate installation and runs the entrypoint from the caller directory.
-A loopback GitHub transport verifies posting, invalid inputs and a rejected
-write. The example consumer runs only after
-successful PR producers, on trusted default-branch workflow code; it does not
-execute downloaded PR code. Failed policy reports remain in producer artifacts
-and summaries. Hosted expected-negative proof jobs separately assert genuine
-Action exit 1, then finish green once verified.
+### 2. HEAD and BASE Checkout
+
+The HEAD revision is the pull request workspace already checked out by
+`actions/checkout`.
+
+WeighIn fetches the configured BASE reference from `origin` and creates a
+separate detached Git worktree using:
+
+```bash
+git fetch --depth=1 origin <base-ref>
+git worktree add --detach <temporary-directory> FETCH_HEAD
+```
+
+The BASE worktree is isolated from the HEAD workspace and is removed after
+measurement.
+
+The BASE revision defaults to the pull request's base branch, or `main`
+when no pull request base branch is available. An explicit `base-ref` can
+override this behavior.
+
+WeighIn compares against the fetched BASE revision; it does not calculate a
+Git merge base.
+
+### 3. Contract Building
+
+Each revision is built independently using its own fixture declarations.
+
+The default builder uses the locked, optimized Stellar contract build process
+and the modern `wasm32v1-none` target.
+
+The Action verifies the selected contract packages and generated WASM
+artifacts before measurement.
+
+Custom build commands and prebuilt WASM modes are available, but they bypass
+some of the default builder guarantees.
+
+### 4. RPC Simulation
+
+WeighIn uses a compatible standalone Stellar RPC endpoint.
+
+The Action verifies RPC health, network passphrase, and protocol compatibility
+before performing measurements.
+
+For each configured invocation, WeighIn:
+
+- Deploys the required contract WASM.
+- Prepares and executes the configured simulation.
+- Captures the required ledger state and network configuration.
+- Uses the native Soroban simulation helper for consumed CPU and memory.
+- Validates the returned simulation data and provenance.
+
+The supported default measurement environment is Linux x64 with protocol 28.
+
+### 5. Metric Extraction
+
+The measurement layer extracts the supported resource metrics from RPC
+simulation data and native simulation results.
+
+Each measurement records its source, applicable resource limit, and
+availability information.
+
+Unavailable metrics are represented explicitly with null consumption values
+and a reason. They must not be interpreted as measured zero values.
+
+See [Metric Provenance](metric-provenance.md) for metric definitions and
+measurement sources.
+
+### 6. Diff Generation
+
+The BASE and HEAD measurement records are compared using logical benchmark
+identity rather than relying solely on runtime contract addresses.
+
+The comparison calculates:
+
+- BASE consumption.
+- HEAD consumption.
+- Absolute change.
+- Percentage change where a percentage can be calculated.
+- Regression or improvement status.
+- New and removed benchmark cases.
+
+Positive deltas indicate increased resource consumption.
+
+### 7. Threshold Evaluation
+
+The threshold evaluator loads and validates the applicable `weighin.toml`
+configuration.
+
+It evaluates:
+
+- Global regression rules.
+- Function-specific regression rules.
+- Aggregate resource budgets.
+- Absolute resource limits.
+
+A threshold violation causes the Action to report failure.
+
+An absent configuration does not enforce regression thresholds.
+
+### 8. Report and Metadata Generation
+
+The Action generates a Markdown benchmark report and, when configured,
+versioned pull request metadata.
+
+The report includes comparison results, metric changes, provenance and
+threshold violations.
+
+The report is also made available through the GitHub Actions job summary.
+
+### 9. Artifact Upload
+
+The producer workflow uploads the report and metadata as a GitHub Actions
+artifact.
+
+Artifact upload is independent of the commenting operation. The report can
+therefore remain available for inspection even when the benchmark policy
+fails.
+
+### 10. Separate Comment Workflow
+
+A second workflow listens for completion of the producer workflow through
+`workflow_run`.
+
+It downloads the generated artifacts, validates the report and metadata,
+checks that the report still corresponds to the current pull request revision,
+and creates or updates the benchmark comment.
+
+The comment Action locates its bundled entry point independently of the caller's current working
+directory. It reads the report and metadata relative to that working directory.
+
+The consumer runs trusted workflow code from the base repository rather than
+executing downloaded pull request code with a write token.
+
+Producer and consumer versions must be compatible because they share a
+versioned metadata contract.
+
+## Security Boundaries
+
+The two-workflow design is an important security boundary.
+
+| Component | Responsibility | Permissions |
+|---|---|---|
+| Producer workflow | Build and measure pull request changes | `contents: read` |
+| Artifact storage | Transfer generated reports and metadata | Artifact access |
+| Comment workflow | Validate artifacts and publish PR comments | `contents: read`, `actions: read`, `pull-requests: write` |
+
+### Why two workflows are necessary
+
+Pull requests can originate from forks. Code submitted by a fork must not
+automatically receive a token capable of writing comments or modifying the
+base repository.
+
+The producer therefore performs measurement without requiring pull request
+write permissions.
+
+The trusted consumer separately processes the producer's artifacts and
+performs the commenting operation.
+
+This separation reduces the risk of exposing privileged credentials to
+untrusted pull request code.
+
+## Relevant Source Files
+
+| File | Responsibility |
+|---|---|
+| `action.yml` | GitHub Action inputs, outputs and entry point |
+| `src/action.ts` | Main BASE/HEAD orchestration |
+| `src/cli.ts` | Standalone entry point for measuring fixture invocations from existing WASM; does not orchestrate the full GitHub BASE/HEAD workflow |
+| `src/measurement.ts` | Deploys benchmark WASM as needed and coordinates per-invocation measurement |
+| `src/simulation.ts` | Soroban RPC simulation, ledger-state capture and native helper validation |
+| `src/diff.ts` | Pairs BASE/HEAD benchmarks by logical identity and computes resource deltas |
+| `src/threshold.ts` | Loads and evaluates regression thresholds, aggregate budgets and absolute limits |
+| `src/comment.ts` | Renders and creates or updates the WeighIn pull request report comment |
+| `src/comment-action.ts` | Trusted artifact consumer that validates producer output before comment publication |
+| `src/build-selection.ts` | Contract build selection |
+| `src/build.ts` | Contract build process |
+| `src/record-schema.ts` | Measurement record schema and metric keys |
+| `src/config.ts` | Fixture and policy configuration schema validation |
+| `src/report.ts` | Markdown report and metadata generation |
+| `.github/workflows/weighin.yml` | Example producer workflow |
+| `.github/workflows/weighin-comment.yml` | Example consumer workflow |
+
+## Further Reading
+
+- [CLI Usage](CLI.md)
+- [Configuration Reference](CONFIGURATION.md)
+- [Integration Guide](INTEGRATION-GUIDE.md)
+- [Metric Provenance](metric-provenance.md)
+- [Known Limitations](KNOWN_LIMITATIONS.md)
+- [Existing Architecture Notes](architecture.md)

@@ -111,7 +111,17 @@ Module._load = function (name, parent, ...args) {
       }
       return core;
     }
-    if (name === "@actions/github") return { context: { payload: {} } };
+    if (name === "@actions/github") {
+      if (mode === "metadata") {
+        return {
+          context: {
+            payload: { pull_request: { number: 42 } },
+            repo: { owner: "WeighInNG", repo: "WeighIn" },
+          },
+        };
+      }
+      return { context: { payload: {} } };
+    }
     if (name === "@actions/exec")
       return {
         exec: async (command, argv, options = {}) => {

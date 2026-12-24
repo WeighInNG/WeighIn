@@ -35,8 +35,31 @@ function checkFile(filePath) {
 }
 
 function main() {
-  if (!fs.existsSync(SRC_DIR)) {
-    console.error(`ERROR: source directory not found: ${SRC_DIR}`);
+  const argv = process.argv.slice(2);
+  let dirRelPath = "src";
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--help" || arg === "-h") {
+      console.log("Usage: node scripts/check-license-headers.js [--dir <path>] [--help]");
+      process.exit(0);
+    }
+    if (arg === "--dir") {
+      const value = argv[i + 1];
+      if (!value || value.startsWith("-")) {
+        console.error("ERROR: --dir requires a path");
+        process.exit(1);
+      }
+      dirRelPath = value;
+      i += 1;
+    } else {
+      console.error(`ERROR: unknown option: ${arg}`);
+      process.exit(1);
+    }
+  }
+
+  const targetDir = path.resolve(__dirname, "..", dirRelPath);
+  if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+    console.error(`ERROR: source directory not found: ${targetDir}`);
     process.exit(1);
   }
 
@@ -51,10 +74,10 @@ function main() {
       }
     }
   }
-  walk(SRC_DIR);
+  walk(targetDir);
 
   if (files.length === 0) {
-    console.error(`ERROR: no files found under ${SRC_DIR}`);
+    console.error(`ERROR: no files found under ${targetDir}`);
     process.exit(1);
   }
 
@@ -67,8 +90,12 @@ function main() {
   }
 
   console.log(
-    `OK: all ${files.length} file(s) under ${SRC_DIR} have a recognized license header`,
+    `OK: all ${files.length} file(s) under ${targetDir} have a recognized license header`,
   );
 }
 
-main();
+module.exports = { checkFile, main };
+
+if (require.main === module) {
+  main();
+}

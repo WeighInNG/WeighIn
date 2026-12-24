@@ -10,11 +10,12 @@ import {
   runMeasurement,
 } from "./measurement";
 import { parseFixtures } from "./identity";
-import { diffBenchmarks, type DiffResult } from "./diff";
+import { diffBenchmarks } from "./diff";
 import { enforceThresholds, loadConfig } from "./threshold";
 import { discoverSdkAssociations, formatSdkVersions } from "./sdk-version";
 import { redactEndpointSecrets, sanitizeEndpoint } from "./endpoint";
 import { writeFileAtomically } from "./atomic-file";
+import { benchmarkSummary } from "./report";
 
 function getGitCommit(): string {
   try {
@@ -33,16 +34,40 @@ export interface CliOptions {
   jsonStdout: boolean;
   allowCrossTargetSubstitution: boolean;
   baseFixturesPath?: string | null;
+  configPath: string;
+  configExplicit: boolean;
 }
 
 export type CliCommand =
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "json" }
-  | { kind: "doctor"; rpcUrl: string }
+  | { kind: "doctor"; rpcUrl: string; json: boolean }
   | { kind: "validate"; fixturePath: string }
-  | { kind: "dry-run"; fixturesPath: string; configPath: string }
+  | {
+      kind: "dry-run";
+      fixturesPath: string;
+      configPath: string;
+      configExplicit: boolean;
+    }
   | { kind: "measure"; options: CliOptions };
+
+export const MINIMUM_NODE_MAJOR_VERSION = 20;
+
+/**
+ * Return the startup error for an unsupported Node.js runtime, or null when
+ * the runtime is supported. Kept pure (the version is injectable) so the
+ * check can be unit-tested with mocked versions.
+ */
+export function nodeVersionError(
+  version: string = process.versions.node,
+): string | null {
+  const major = Number.parseInt(version.split(".")[0] ?? "", 10);
+  if (Number.isNaN(major) || major < MINIMUM_NODE_MAJOR_VERSION) {
+    return `Error: WeighIn requires Node.js version ${MINIMUM_NODE_MAJOR_VERSION} or higher. Current version is ${version}.`;
+  }
+  return null;
+}
 
 const DEFAULT_FIXTURES_PATH = "weighin-fixtures.json";
 const DEFAULT_OUTPUT_PATH = "weighin-results.json";
@@ -59,7 +84,7 @@ revisions, enforce thresholds or post comments.
 Subcommands:
   validate <fixtures.json>
                         Validate a fixture file offline (no RPC, no builds)
-  doctor [--rpc-url <url>]
+  doctor [--rpc-url <url>] [--json]
                         Run environment diagnostics (offline checks + RPC probe)
 
 Positional arguments:
@@ -67,13 +92,16 @@ Positional arguments:
   results.json          Results file to write (default: ${DEFAULT_OUTPUT_PATH})
 
 Options:
+  --fixtures <path>     Fixtures file to measure (alternative to the positional argument)
   --rpc-url <url>       Standalone Stellar RPC endpoint (default: ${DEFAULT_RPC_URL})
   --deployment-timeout-seconds <n>
                         Per-transaction deployment confirmation deadline (${DEFAULT_DEPLOYMENT_TIMEOUT_SECONDS}s default; 1-600)
   --output <path>       Results file, or - for JSON on stdout (default: ${DEFAULT_OUTPUT_PATH})
   --helper-path <path>  Use an existing compatible native simulation helper
   --dry-run             Validate config and fixtures offline, without RPC
-  --json                Print an empty JSON object to stdout and exit (offline)
+  --json                Print an empty JSON object to stdout and exit (offline);
+                        with doctor, print the diagnostic report as JSON
+                        (e.g. weighin doctor --json)
   --json-stdout         Write JSON results to stdout instead of a file
   --stdout              Alias for --json-stdout
   --allow-cross-target-substitution
@@ -119,24 +147,32 @@ export function parseArgs(
     if (rawArgs.includes("--help") || rawArgs.includes("-h")) {
       return { kind: "help" };
     }
-    // doctor [--rpc-url <url>]
+    // doctor [--rpc-url <url>] [--json]
     let doctorRpcUrl = DEFAULT_RPC_URL;
+    let doctorJson = false;
+    let seenRpcUrl = false;
     for (let i = 1; i < rawArgs.length; i++) {
       const arg = rawArgs[i];
       if (arg === "--rpc-url") {
+        if (seenRpcUrl) {
+          throw new Error("Duplicate option: --rpc-url");
+        }
+        seenRpcUrl = true;
         const val = rawArgs[i + 1];
-        if (val === undefined || val.startsWith("--")) {
+        if (val === undefined || val.startsWith("--") || !val.trim()) {
           throw new Error("--rpc-url requires a value");
         }
         doctorRpcUrl = val;
         i++;
+      } else if (arg === "--json") {
+        doctorJson = true;
       } else if (arg.startsWith("--")) {
         throw new Error(`Unknown option: ${arg}`);
       } else {
         throw new Error(`Unexpected argument: ${arg}`);
       }
     }
-    return { kind: "doctor", rpcUrl: doctorRpcUrl };
+    return { kind: "doctor", rpcUrl: doctorRpcUrl, json: doctorJson };
   }
 
   if (rawArgs[0] === "validate") {
@@ -172,6 +208,8 @@ export function parseArgs(
   let deploymentTimeoutSeconds = DEFAULT_DEPLOYMENT_TIMEOUT_SECONDS;
   let helperPath: string | undefined;
   let allowCrossTargetSubstitution = false;
+  let configPath = "weighin.toml";
+  let configExplicit = false;
   let endOfOptions = false;
   const seenScalarOptions = new Set<string>();
 
@@ -236,6 +274,22 @@ export function parseArgs(
         );
         continue;
       }
+      if (arg === "--fixtures") {
+        markScalar(arg);
+        if (fixturesPath !== null) {
+          throw new Error(
+            "Ambiguous fixtures configuration: cannot specify a fixtures file both positionally and with --fixtures",
+          );
+        }
+        fixturesPath = nextValue(arg, "--fixtures requires a path");
+        continue;
+      }
+      if (arg === "--config") {
+        markScalar(arg);
+        configPath = nextValue(arg, "--config requires a path");
+        configExplicit = true;
+        continue;
+      }
       if (arg === "--stdout" || arg === "--json-stdout") {
         jsonStdout = true;
         continue;
@@ -245,7 +299,7 @@ export function parseArgs(
           throw new Error("Duplicate option: --base-fixtures");
         }
         const val = rawArgs[i + 1];
-        if (val === undefined || val.startsWith("--")) {
+        if (val === undefined || val.startsWith("--") || !val.trim()) {
           throw new Error("--base-fixtures requires a value");
         }
         baseFixturesPath = val;
@@ -272,6 +326,11 @@ export function parseArgs(
     // Track positionals explicitly instead of inferring them from a value.
     positionalCount++;
     if (positionalCount === 1) {
+      if (fixturesPath !== null) {
+        throw new Error(
+          "Ambiguous fixtures configuration: cannot specify a fixtures file both positionally and with --fixtures",
+        );
+      }
       fixturesPath = arg;
     } else if (positionalCount === 2) {
       if (arg === "-") {
@@ -314,7 +373,8 @@ export function parseArgs(
     return {
       kind: "dry-run",
       fixturesPath: fixturesPath ?? DEFAULT_FIXTURES_PATH,
-      configPath: "weighin.toml",
+      configPath,
+      configExplicit,
     };
   }
 
@@ -330,11 +390,22 @@ export function parseArgs(
       jsonStdout,
       allowCrossTargetSubstitution,
       baseFixturesPath,
+      configPath,
+      configExplicit,
     },
   };
 }
 
 async function main() {
+  // Fail fast on unsupported Node.js versions before any other startup work,
+  // rather than crashing later on modern ES features.
+  const versionError = nodeVersionError();
+  if (versionError !== null) {
+    process.stderr.write(`${versionError}\n`);
+    process.exit(1);
+    return;
+  }
+
   let command: CliCommand;
   try {
     command = parseArgs();
@@ -383,7 +454,11 @@ async function main() {
     try {
       const { runDoctor, formatDoctorReport } = await import("./doctor.js");
       const report = await runDoctor({ rpcUrl: command.rpcUrl });
-      process.stdout.write(`${formatDoctorReport(report)}\n`);
+      if (command.json) {
+        process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      } else {
+        process.stdout.write(`${formatDoctorReport(report)}\n`);
+      }
       if (!report.healthy) process.exit(1);
     } catch (err: any) {
       process.stderr.write(
@@ -401,6 +476,9 @@ async function main() {
         throw new Error(`Fixtures file not found: ${command.fixturesPath}`);
       }
       validateFixtures(command.fixturesPath);
+      if (command.configExplicit && !fs.existsSync(command.configPath)) {
+        throw new Error(`Config file not found: ${command.configPath}`);
+      }
       if (fs.existsSync(command.configPath)) {
         loadConfig(command.configPath);
       }
@@ -443,7 +521,14 @@ async function main() {
     helperPath,
     allowCrossTargetSubstitution,
     baseFixturesPath,
+    configPath,
+    configExplicit,
   } = command.options;
+
+  if (configExplicit && !fs.existsSync(configPath)) {
+    console.error(`Config file not found: ${configPath}`);
+    process.exit(1);
+  }
   const gitCommit = getGitCommit();
 
   // When stdout mode is requested, route diagnostic and progress logs to stderr.
@@ -514,7 +599,6 @@ async function main() {
       : [headResults];
 
     // If base fixtures path is provided, measure base and compute diff
-    let config: import("./threshold").WeighinConfig | null = null;
     let violations: import("./threshold").Violation[] = [];
     let totalBenchmarks = 0;
     let benchmarksWithViolations = new Set<string>();
@@ -530,7 +614,7 @@ async function main() {
       });
 
       const diff = diffBenchmarks(baseResults, headResultsArray);
-      config = loadConfig("weighin.toml");
+      const config = loadConfig(configPath);
       violations = enforceThresholds(diff, config);
 
       // Count total benchmarks from head results
@@ -544,46 +628,31 @@ async function main() {
         benchmarksWithViolations.add(key);
       }
     } else {
-      // No base comparison: all measured benchmarks are tracked for violation counts
+      // Single-fixture mode measures only; policy enforcement requires a BASE/HEAD diff.
       totalBenchmarks = headResultsArray.flatMap(
         (c) => c.benchmarks ?? [],
       ).length;
-      config = loadConfig("weighin.toml");
-      violations = enforceThresholds(
-        {
-          contracts: [],
-          hasRegression: false,
-          newContracts: [],
-          removedContracts: [],
-        } as DiffResult,
-        config,
+      console.log(
+        `✔ Measurement complete: ${totalBenchmarks} ${totalBenchmarks === 1 ? "benchmark" : "benchmarks"} measured`,
       );
-      // Without base comparison, still track violations from config enforcement
-      for (const v of violations) {
-        const key = `${v.function_name ?? "unknown"}:${v.case_id ?? "no-case"}`;
-        benchmarksWithViolations.add(key);
-      }
     }
 
-    // Determine counts
-    const violationCount = violations.length;
-    const allPassed = violationCount === 0;
+    if (baseFixturesPath) {
+      const violationCount = violations.length;
+      const allPassed = violationCount === 0;
+      const passedCount = totalBenchmarks - benchmarksWithViolations.size;
+      const benchmarkLabel = totalBenchmarks === 1 ? "benchmark" : "benchmarks";
+      const violationLabel = violationCount === 1 ? "violation" : "violations";
 
-    // Calculate passed benchmarks: total - benchmarks with at least one violation
-    const passedCount = totalBenchmarks - benchmarksWithViolations.size;
-
-    // Display summary
-    const benchmarkLabel = totalBenchmarks === 1 ? "benchmark" : "benchmarks";
-    const violationLabel = violationCount === 1 ? "violation" : "violations";
-
-    if (allPassed) {
-      console.log(
-        `✔ ${totalBenchmarks} ${benchmarkLabel} passed, 0 ${violationLabel}`,
-      );
-    } else {
-      console.log(
-        `✖ ${passedCount} ${benchmarkLabel} passed, ${violationCount} ${violationLabel} detected`,
-      );
+      if (allPassed) {
+        console.log(
+          `✔ ${totalBenchmarks} ${benchmarkLabel} passed, 0 ${violationLabel}`,
+        );
+      } else {
+        console.log(
+          `✖ ${passedCount} ${benchmarkLabel} passed, ${violationCount} ${violationLabel} detected`,
+        );
+      }
     }
 
     // Write results file if not jsonStdout
@@ -607,7 +676,7 @@ async function main() {
     }
 
     // Exit code: 0 when all pass, 1 when violations occur
-    if (!allPassed) {
+    if (baseFixturesPath && violations.length > 0) {
       process.exit(1);
     }
   } catch (error: any) {

@@ -40,6 +40,45 @@ describe("loadConfig (TOML parsing & Zod Validation)", () => {
     expect(loadConfig("custom/missing-policy.toml")).toBeNull();
   });
 
+  it("uses documented report-only behavior when the optional policy is missing", () => {
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+    const config = loadConfig("missing/weighin.toml");
+    expect(config).toBeNull();
+
+    const base = [
+      {
+        contract_id: "test-contract",
+        git_commit: "base",
+        soroban_sdk_version: "1.0",
+        timestamp: 0,
+        benchmarks: [
+          {
+            function_name: "test-fn",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(100),
+          },
+        ],
+      },
+    ];
+    const head = [
+      {
+        contract_id: "test-contract",
+        git_commit: "head",
+        soroban_sdk_version: "1.0",
+        timestamp: 1,
+        benchmarks: [
+          {
+            function_name: "test-fn",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(150),
+          },
+        ],
+      },
+    ];
+
+    expect(enforceThresholds(diffBenchmarks(base, head), config)).toEqual([]);
+  });
+
   it("names the actual requested policy path and failing key on schema errors", () => {
     vi.mocked(fs.existsSync).mockReturnValue(true);
 
@@ -62,15 +101,17 @@ describe("loadConfig (TOML parsing & Zod Validation)", () => {
     );
   });
 
-  it("preserves TOML syntax error message and actual file path", () => {
+  it("preserves TOML syntax error message, file path, and line number", () => {
     vi.mocked(fs.existsSync).mockReturnValue(true);
     vi.mocked(fs.readFileSync).mockReturnValue(`
       [thresholds.global
       missing_bracket = true
     `);
-    expect(() => loadConfig("policies/syntax-error.toml")).toThrowError(
+    const parseConfig = () => loadConfig("policies/syntax-error.toml");
+    expect(parseConfig).toThrowError(
       /Failed to parse TOML in policies\/syntax-error\.toml:/,
     );
+    expect(parseConfig).toThrowError(/line 2, column 25/i);
   });
 
   it("supports optional filename in validateConfig without breaking default weighin.toml", () => {
@@ -161,7 +202,7 @@ describe("loadConfig (TOML parsing & Zod Validation)", () => {
       [thresholds.functions.test]
       memory_byte = "ignore"
     `);
-    expect(() => loadConfig("weighin.toml")).toThrow(/memory_byte/);
+    expect(() => loadConfig("weighin.toml")).toThrow(/Invalid metric key/);
   });
 
   it("parses valid absolute limits", () => {
@@ -809,6 +850,100 @@ describe("RuleValueSchema directly validates supported and rejected policies", (
     ]) {
       expect(RuleValueSchema.safeParse(val).success).toBe(false);
     }
+  });
+});
+
+describe("Case-insensitive metric names in threshold configuration (#364)", () => {
+  it("normalizes uppercase metric keys to lowercase during configuration parsing", () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(`
+      [thresholds.functions.transfer]
+      CPU_INSTRUCTIONS = "strict_zero_tolerance"
+      MEMORY_BYTES = "ignore"
+      LEDGER_READ_ENTRIES = "allow_5_percent_increase"
+
+      [limits.global]
+      TX_SIZE_BYTES = 100000
+      CPU_INSTRUCTIONS = 50000000
+
+      [limits.functions.deposit]
+      MEMORY_BYTES = 20000
+    `);
+
+    const config = loadConfig("weighin.toml");
+
+    expect(config?.thresholds?.functions?.transfer?.cpu_instructions).toBe(
+      "strict_zero_tolerance",
+    );
+    expect(config?.thresholds?.functions?.transfer?.memory_bytes).toBe(
+      "ignore",
+    );
+    expect(config?.thresholds?.functions?.transfer?.ledger_read_entries).toBe(
+      "allow_5_percent_increase",
+    );
+
+    expect(config?.limits?.global?.tx_size_bytes).toBe(100000);
+    expect(config?.limits?.global?.cpu_instructions).toBe(50000000);
+
+    expect(config?.limits?.functions?.deposit?.memory_bytes).toBe(20000);
+  });
+
+  it("applies thresholds correctly with uppercase metric names", () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(`
+      [thresholds.functions.test_fn]
+      CPU_INSTRUCTIONS = "strict_zero_tolerance"
+    `);
+
+    const config = loadConfig("weighin.toml");
+
+    const base = [
+      {
+        contract_id: "test-contract",
+        git_commit: "base",
+        soroban_sdk_version: "1.0",
+        timestamp: 0,
+        benchmarks: [
+          {
+            function_name: "test_fn",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(100),
+          },
+        ],
+      },
+    ];
+
+    const head = [
+      {
+        contract_id: "test-contract",
+        git_commit: "head",
+        soroban_sdk_version: "1.0",
+        timestamp: 1,
+        benchmarks: [
+          {
+            function_name: "test_fn",
+            wasm_sha256: "w1",
+            metrics: createCompleteMetrics(105),
+          },
+        ],
+      },
+    ];
+
+    const diff = diffBenchmarks(base, head);
+    const violations = enforceThresholds(diff, config!);
+
+    expect(violations.length).toBeGreaterThan(0);
+    expect(violations.some((v) => v.metric === "cpu_instructions")).toBe(true);
+  });
+
+  it("still rejects completely invalid metric keys even with uppercase", () => {
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(`
+      [thresholds.functions.test]
+      INVALID_METRIC_NAME = "ignore"
+    `);
+
+    expect(() => loadConfig("weighin.toml")).toThrow(/Invalid metric key/);
   });
 });
 

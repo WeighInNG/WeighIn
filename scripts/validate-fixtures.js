@@ -12,6 +12,7 @@ Validate a WeighIn fixture file against the Zod schema used by measurements.
 
 Options:
   -h, --help   Show this help text
+  --json       Emit machine-readable JSON
 
 Exit codes:
   0  Fixture is valid
@@ -27,7 +28,9 @@ function main() {
     return;
   }
 
-  if (args.length !== 1) {
+  const jsonMode = args.includes("--json");
+  const positional = args.filter((arg) => arg !== "--json");
+  if (positional.length !== 1) {
     console.error(
       "Error: expected exactly one fixture file path. Use --help for usage.",
     );
@@ -35,12 +38,17 @@ function main() {
     return;
   }
 
-  const targetPath = path.resolve(process.cwd(), args[0]);
+  const targetPath = path.resolve(process.cwd(), positional[0]);
+  const displayPath = positional[0];
   let raw;
   try {
     raw = fs.readFileSync(targetPath, "utf8");
   } catch (error) {
-    console.error(`Error reading ${args[0]}: ${error.message}`);
+    if (jsonMode) {
+      console.log(JSON.stringify({ valid: false, file: displayPath, error: `Error reading ${displayPath}: ${error.message}` }));
+    } else {
+      console.error(`Error reading ${displayPath}: ${error.message}`);
+    }
     process.exitCode = 1;
     return;
   }
@@ -49,18 +57,31 @@ function main() {
   try {
     data = JSON.parse(raw);
   } catch (error) {
-    console.error(`Invalid JSON in ${args[0]}: ${error.message}`);
+    if (jsonMode) {
+      console.log(JSON.stringify({ valid: false, file: displayPath, error: `Invalid JSON in ${displayPath}: ${error.message}` }));
+    } else {
+      console.error(`Invalid JSON in ${displayPath}: ${error.message}`);
+    }
     process.exitCode = 1;
     return;
   }
 
   const result = FixturesSpecSchema.safeParse(data);
   if (result.success) {
-    console.log(`Valid fixture: ${args[0]}`);
+    if (jsonMode) {
+      console.log(JSON.stringify({ valid: true, file: displayPath }));
+    } else {
+      console.log(`Valid fixture: ${displayPath}`);
+    }
     return;
   }
 
-  console.error(formatZodError(result.error, args[0]));
+  const error = formatZodError(result.error, displayPath);
+  if (jsonMode) {
+    console.log(JSON.stringify({ valid: false, file: displayPath, error }));
+  } else {
+    console.error(error);
+  }
   process.exitCode = 1;
 }
 

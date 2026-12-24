@@ -27,6 +27,7 @@ import {
 import { renderComment, upsertPrComment, CommentAuthorMode } from "./comment";
 import { buildForRevision, parseOptionalBooleanInput } from "./build-selection";
 import { writeReportFile, generateFailureReport } from "./report";
+import { writeFileAtomically } from "./atomic-file";
 import { assertDistinctOutputPaths } from "./output-paths";
 import { buildPrMetadata } from "./pr-metadata";
 import {
@@ -644,14 +645,14 @@ async function run(
       const prNumber = github.context.payload.pull_request?.number;
       if (prNumber) {
         const destination = path.resolve(headWorkspace, metadataPathInput);
-        fs.mkdirSync(path.dirname(destination), { recursive: true });
         const { owner, repo } = github.context.repo;
         const metadata = buildPrMetadata(`${owner}/${repo}`, prNumber, headSha);
-        fs.writeFileSync(
-          destination,
-          JSON.stringify(metadata, null, 2),
-          "utf8",
-        );
+        writeFileAtomically(destination, JSON.stringify(metadata, null, 2), {
+          onCleanupError: (temporaryPath, error) =>
+            core.warning(
+              `Could not remove temporary metadata file ${temporaryPath}: ${error.message}`,
+            ),
+        });
       }
     }
 

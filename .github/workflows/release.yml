@@ -3,7 +3,7 @@ name: Publish release
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - "v*.*.*"
 
 permissions:
   contents: write
@@ -27,8 +27,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify release tag matches package version
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version="$(node -p "require('./package.json').version")"
+          if [ "$tag_version" != "$package_version" ]; then
+            echo "Release tag $GITHUB_REF_NAME does not match package.json version $package_version"
+            exit 1
+          fi
+
       - name: Build and bundle action
         run: npm run bundle
+
+      - name: Verify provenance and bundled artifacts
+        shell: bash
+        run: |
+          npm run provenance
+          git diff --exit-code -- bundled/
 
       - name: Extract release notes from git history
         id: notes

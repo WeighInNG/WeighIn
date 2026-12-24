@@ -87,6 +87,67 @@ describe("Effective Policy Resolution (#166)", () => {
     expect(comment).toContain(mockOrigin.content_sha256);
   });
 
+  it("resolves aggregate-only rules with external overrides taking precedence", () => {
+    const diff = createMockDiff();
+    const config: WeighinConfig = {
+      aggregates: {
+        "flow-cpu": {
+          members: [{ function_name: "test-fn" }],
+          limits: { cpu_instructions: 1000, memory_bytes: 2000 },
+          thresholds: {
+            cpu_instructions: "allow_5_percent_increase",
+            memory_bytes: "strict_zero_tolerance",
+          },
+        },
+      },
+      limits: { aggregates: { "flow-cpu": { cpu_instructions: 900 } } },
+      thresholds: {
+        aggregates: {
+          "flow-cpu": { memory_bytes: "ignore", ledger_read_bytes: 10 },
+        },
+      },
+    };
+    const original = structuredClone(config);
+
+    const effective = resolveEffectivePolicy(diff, config, mockOrigin);
+
+    expect(effective.status).toBe("active");
+    expect(effective.report_only).toBe(false);
+    expect(effective.rules).toEqual([
+      {
+        target: "aggregate:flow-cpu",
+        metric: "cpu_instructions",
+        rule: "absolute_limit(900)",
+        source: "aggregate",
+      },
+      {
+        target: "aggregate:flow-cpu",
+        metric: "cpu_instructions",
+        rule: "allow_5_percent_increase",
+        source: "aggregate",
+      },
+      {
+        target: "aggregate:flow-cpu",
+        metric: "memory_bytes",
+        rule: "absolute_limit(2000)",
+        source: "aggregate",
+      },
+      {
+        target: "aggregate:flow-cpu",
+        metric: "memory_bytes",
+        rule: "ignore",
+        source: "ignore",
+      },
+      {
+        target: "aggregate:flow-cpu",
+        metric: "ledger_read_bytes",
+        rule: 10,
+        source: "aggregate",
+      },
+    ]);
+    expect(config).toEqual(original);
+  });
+
   it("records resolved rules covering global, function overrides, and explicit ignore", () => {
     const diff = createMockDiff();
     const config: WeighinConfig = {

@@ -7,8 +7,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const http = require("node:http");
 const childProcess = require("node:child_process");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const repoRoot = path.resolve(__dirname, "..");
 const bin = path.resolve(repoRoot, require("../package.json").bin.weighin);
@@ -77,6 +78,144 @@ function fakeHelperSources(dir) {
   fs.writeFileSync(path.join(base, "Cargo.toml"), "[package]");
   fs.writeFileSync(path.join(base, "Cargo.lock"), "# lock");
   fs.writeFileSync(path.join(base, "src", "main.rs"), "fn main() {}");
+}
+
+/**
+ * Build a deterministic fake toolchain and environment for CLI subprocess
+ * tests. The fake tools answer the doctor probes with supported versions, the
+ * helper binary is executable, and TMPDIR is writable.
+ */
+function fakeCliEnvironment(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "weighin-doctor-cli-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const binDir = path.join(root, "bin");
+  const tmpDir = path.join(root, "tmp");
+  fs.mkdirSync(binDir);
+  fs.mkdirSync(tmpDir);
+
+  const writeTool = (name, body) => {
+    fs.writeFileSync(path.join(binDir, name), `#!/bin/sh\n${body}\n`, {
+      mode: 0o755,
+    });
+  };
+  writeTool("stellar", 'echo "stellar 28.1.0 (c3e1234)"');
+  writeTool("rustc", 'echo "rustc 1.95.0 (1234567 2025-01-01)"');
+  writeTool("cargo", 'echo "cargo 1.95.0 (abcdef 2025-01-01)"');
+  writeTool(
+    "docker",
+    'if [ "$1" = "info" ]; then echo "27.0.0"; else echo "Docker version 27.0.0, build abc1234"; fi',
+  );
+  writeTool("rustup", 'echo "wasm32v1-none"; echo "x86_64-unknown-linux-gnu"');
+
+  const helperPath = path.join(root, "weighin-simulation");
+  fs.writeFileSync(helperPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+  return {
+    root,
+    env: {
+      ...process.env,
+      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+      TMPDIR: tmpDir,
+      WEIGHIN_HELPER_PATH: helperPath,
+    },
+  };
+}
+
+/**
+ * Start a local JSON-RPC server answering the doctor health/network probes.
+ * An unhealthy server reports "starting" for getHealth so the report is
+ * deterministically unhealthy.
+ */
+function startDoctorRpcServer(t, { healthy = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        let id = 1;
+        let method = "";
+        try {
+          const parsed = JSON.parse(body);
+          id = parsed.id ?? 1;
+          method = parsed.method ?? "";
+        } catch {
+          // The default response shape is enough for this test server.
+        }
+        const result =
+          method === "getNetwork"
+            ? {
+                passphrase: "Standalone Network ; February 2017",
+                protocolVersion: 28,
+              }
+            : { status: healthy ? "healthy" : "starting" };
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      });
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      t.after(
+        () =>
+          new Promise((done) => {
+            server.close(() => done());
+          }),
+      );
+      resolve(`http://127.0.0.1:${server.address().port}/rpc`);
+    });
+  });
+}
+
+/** Spawn the CLI asynchronously so an in-process RPC server can answer. */
+function runCli(
+  args,
+  { env = process.env, cwd = repoRoot, timeoutMs = 15_000 } = {},
+) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [bin, ...args], {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGKILL");
+      reject(
+        new Error(`CLI timed out after ${timeoutMs}ms: ${args.join(" ")}`),
+      );
+    }, timeoutMs);
+
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (status, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr });
+    });
+  });
+}
+
+function isLinuxX64() {
+  return process.platform === "linux" && process.arch === "x64";
 }
 
 /**
@@ -921,7 +1060,147 @@ test("doctor: CLI 'doctor' subcommand accepts --rpc-url and runs read-only check
   assert.match(result.stdout + result.stderr, /Host platform|stellar CLI/);
 });
 
-test("doctor: parseArgs returns doctor command kind with correct rpcUrl", () => {
+test("doctor: --json emits a pretty-printed report with a trailing newline", async (t) => {
+  if (!isLinuxX64()) {
+    t.skip("healthy doctor fixture requires Linux x64");
+    return;
+  }
+  const fake = fakeCliEnvironment(t);
+  const rpcUrl = await startDoctorRpcServer(t);
+
+  const result = await runCli(["doctor", "--rpc-url", rpcUrl, "--json"], {
+    env: fake.env,
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(
+    result.stdout.endsWith("\n"),
+    "JSON output must end with exactly one newline",
+  );
+  assert.ok(
+    !result.stdout.endsWith("\n\n"),
+    "JSON output must not end with extra blank lines",
+  );
+
+  const parsed = JSON.parse(result.stdout);
+  assert.ok(Array.isArray(parsed.checks), "report must include a checks array");
+  assert.equal(
+    typeof parsed.healthy,
+    "boolean",
+    "report must include a boolean healthy field",
+  );
+  assert.equal(
+    result.stdout,
+    `${JSON.stringify(parsed, null, 2)}\n`,
+    "JSON output must be pretty-printed with two spaces and one trailing newline",
+  );
+});
+
+test("doctor: --json exits 0 for a healthy report", async (t) => {
+  if (!isLinuxX64()) {
+    t.skip("healthy doctor fixture requires Linux x64");
+    return;
+  }
+  const fake = fakeCliEnvironment(t);
+  const rpcUrl = await startDoctorRpcServer(t);
+
+  const result = await runCli(["doctor", "--rpc-url", rpcUrl, "--json"], {
+    env: fake.env,
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(
+    parsed.healthy,
+    true,
+    `expected healthy report:\n${result.stdout}`,
+  );
+});
+
+test("doctor: --json exits 1 for an unhealthy report", async (t) => {
+  if (!isLinuxX64()) {
+    t.skip("healthy doctor fixture requires Linux x64");
+    return;
+  }
+  const fake = fakeCliEnvironment(t);
+  const rpcUrl = await startDoctorRpcServer(t, { healthy: false });
+
+  const result = await runCli(["doctor", "--rpc-url", rpcUrl, "--json"], {
+    env: fake.env,
+  });
+
+  assert.equal(result.status, 1, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.healthy, false);
+  assert.ok(
+    parsed.checks.some((check) => check.status !== "pass"),
+    "an unhealthy report must contain a failing or unknown check",
+  );
+});
+
+test("doctor: --json never exposes credentials in diagnostic entries", async (t) => {
+  const user = "doctor_user";
+  const password = "doctor_password";
+  const querySecret = "doctor_api_token";
+  const secretUrl = `http://${user}:${password}@127.0.0.1:1/rpc?api_key=${querySecret}`;
+
+  const result = await runCli(["doctor", "--rpc-url", secretUrl, "--json"]);
+
+  assert.equal(result.status, 1, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  const serialized = JSON.stringify(parsed);
+  const credentialPattern = new RegExp(
+    `${user}|${password}|${querySecret}`,
+    "i",
+  );
+
+  assert.doesNotMatch(serialized, credentialPattern);
+  for (const check of parsed.checks) {
+    assert.doesNotMatch(
+      JSON.stringify(check),
+      credentialPattern,
+      `check "${check.name}" must not contain credentials`,
+    );
+  }
+  assert.match(
+    serialized,
+    /api_key=REDACTED/,
+    "sanitized query values must be present instead of secrets",
+  );
+});
+
+test("doctor: CLI rejects duplicate --rpc-url flags", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      bin,
+      "doctor",
+      "--rpc-url",
+      "http://localhost:8000/rpc",
+      "--rpc-url",
+      "http://localhost:9000/rpc",
+    ],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, "duplicate --rpc-url must exit non-zero");
+  assert.match(result.stderr, /Duplicate option: --rpc-url/);
+  assert.equal(result.stdout, "");
+});
+
+test("doctor: CLI rejects whitespace-only --rpc-url values", () => {
+  const result = spawnSync(
+    process.execPath,
+    [bin, "doctor", "--rpc-url", " "],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, "blank --rpc-url must exit non-zero");
+  assert.match(result.stderr, /--rpc-url requires a value/);
+  assert.equal(result.stdout, "");
+});
+
+test("doctor: parseArgs preserves defaults and supports --json", () => {
   // Test parseArgs behaviour by calling the dist/cli.js module's exported
   // parseArgs function. On Node < 24 the CLI may crash due to pre-existing
   // config.ts runtime errors unrelated to doctor; skip gracefully.
@@ -934,11 +1213,40 @@ test("doctor: parseArgs returns doctor command kind with correct rpcUrl", () => 
     throw err;
   }
 
-  const cmd1 = parseArgs(["doctor"]);
-  assert.equal(cmd1.kind, "doctor");
-  assert.equal(cmd1.rpcUrl, "http://localhost:8000/rpc");
+  assert.deepEqual(parseArgs(["doctor"]), {
+    kind: "doctor",
+    rpcUrl: "http://localhost:8000/rpc",
+    json: false,
+  });
 
-  const cmd2 = parseArgs(["doctor", "--rpc-url", "http://10.0.0.1:8000/rpc"]);
-  assert.equal(cmd2.kind, "doctor");
-  assert.equal(cmd2.rpcUrl, "http://10.0.0.1:8000/rpc");
+  assert.deepEqual(parseArgs(["doctor", "--json"]), {
+    kind: "doctor",
+    rpcUrl: "http://localhost:8000/rpc",
+    json: true,
+  });
+
+  assert.deepEqual(
+    parseArgs(["doctor", "--rpc-url", "http://10.0.0.1:8000/rpc", "--json"]),
+    {
+      kind: "doctor",
+      rpcUrl: "http://10.0.0.1:8000/rpc",
+      json: true,
+    },
+  );
+
+  assert.throws(
+    () =>
+      parseArgs([
+        "doctor",
+        "--rpc-url",
+        "http://localhost:8000/rpc",
+        "--rpc-url",
+        "http://localhost:9000/rpc",
+      ]),
+    /Duplicate option: --rpc-url/,
+  );
+  assert.throws(
+    () => parseArgs(["doctor", "--rpc-url", " "]),
+    /--rpc-url requires a value/,
+  );
 });

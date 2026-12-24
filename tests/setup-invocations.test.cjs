@@ -889,7 +889,15 @@ function failureScenario(t, options = {}) {
   t.mock.method(console, "log", () => {});
   t.mock.method(console, "error", () => {});
   if (options.fakeTimers) {
-    t.mock.method(globalThis, "setTimeout", (cb) => setImmediate(cb));
+    let elapsedMs = 0;
+    t.mock.method(Date, "now", () => elapsedMs);
+    t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) =>
+      setImmediate(() => {
+        elapsedMs += delay;
+        callback(...args);
+      }),
+    );
+    t.mock.method(globalThis, "clearTimeout", (timer) => clearImmediate(timer));
   }
   t.mock.method(
     require("../dist/account"),
@@ -1119,6 +1127,24 @@ test("setup invocation with deployer source-account authorization is accepted an
   assert.equal(receipts[0].ledger, 77);
 });
 
+test("commitSetupInvocations rejects invalid deployment deadlines before RPC work", async () => {
+  const server = new rpc.Server("http://controlled.invalid/rpc", {
+    allowHttp: true,
+  });
+  await assert.rejects(
+    commitSetupInvocations({
+      server,
+      deployer: Keypair.random(),
+      contractId: "contract",
+      logicalId: "id:contract",
+      setupInvocations: [],
+      rpcUrl: "http://controlled.invalid/rpc",
+      deploymentTimeoutSeconds: 0,
+    }),
+    /deployment-timeout-seconds must be an integer between 1 and 600 seconds/,
+  );
+});
+
 for (const [label, response] of [
   ["ERROR", { status: "ERROR", hash: txHash(5) }],
   ["TRY_AGAIN_LATER", { status: "TRY_AGAIN_LATER", hash: txHash(5) }],
@@ -1170,13 +1196,42 @@ test("second setup call confirmation FAILED stops before third setup call, depen
   assert.deepEqual(measured, []);
 });
 
-test("unconfirmed setup invocation exhausts 30-poll timeout and stops before measurement", async (t) => {
+test("setup confirmation uses the configured deadline when transaction is repeatedly NOT_FOUND", async (t) => {
   const { submittedFns, measured, run } = failureScenario(t, {
     fakeTimers: true,
     onPollSetup: () => ({ status: "NOT_FOUND" }),
   });
-  await assert.rejects(run(), /not found after 30 seconds/);
+  await assert.rejects(run({ deploymentTimeoutSeconds: 2 }), (error) => {
+    assert.match(
+      error.message,
+      /deadline expired during setup invocation step1 \(initialize\) on id:callee/,
+    );
+    assert.match(error.message, /elapsed=2\.0s, timeout=2s/);
+    return true;
+  });
   assert.deepEqual(submittedFns, ["initialize"]);
+  assert.deepEqual(measured, []);
+});
+
+test("a stalled setup confirmation RPC is bounded by the configured deadline", async (t) => {
+  const { submittedFns, measured, getPollCount, run } = failureScenario(t, {
+    fakeTimers: true,
+    onPollSetup: () => new Promise(() => {}),
+  });
+  await assert.rejects(run({ deploymentTimeoutSeconds: 1 }), (error) => {
+    assert.match(
+      error.message,
+      /deadline expired during setup invocation step1 \(initialize\) on id:callee/,
+    );
+    assert.match(error.message, /elapsed=1\.0s, timeout=1s/);
+    return true;
+  });
+  assert.deepEqual(submittedFns, ["initialize"]);
+  assert.equal(
+    getPollCount(),
+    3,
+    "the stalled setup transaction is polled once",
+  );
   assert.deepEqual(measured, []);
 });
 

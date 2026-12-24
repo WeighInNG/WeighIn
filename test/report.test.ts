@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { writeReportFile, generateFailureReport } from "../src/report";
+import {
+  writeReportFile,
+  generateFailureReport,
+  benchmarkSummary,
+} from "../src/report";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -9,6 +13,12 @@ describe("writeReportFile", () => {
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "weighin-test-"));
+  });
+
+  describe("benchmarkSummary", () => {
+    it("uses singular grammar for one benchmark", () => {
+      expect(benchmarkSummary(1)).toBe("1 benchmark measured");
+    });
   });
 
   afterEach(() => {
@@ -99,6 +109,9 @@ describe("generateFailureReport", () => {
     const report = generateFailureReport(errorMsg);
 
     expect(report).toContain(
+      "## Failure Details\n\n```\n" + errorMsg + "\n```",
+    );
+    expect(report).toContain(
       "# WeighIn Resource Benchmark: Unsuccessful Comparison",
     );
     expect(report).toContain("Status: FAILED");
@@ -109,5 +122,33 @@ describe("generateFailureReport", () => {
     expect(report).toContain(
       "No passing comparison, deltas, or resource consumption metrics were established.",
     );
+  });
+
+  it("uses a longer fence when the error message contains triple backticks", () => {
+    const errorMsg =
+      "compiler output:\n```\n# injected heading\n<div>injected html</div>\n```";
+    const report = generateFailureReport(errorMsg);
+
+    expect(report).toContain(
+      "## Failure Details\n\n````\n" + errorMsg + "\n````",
+    );
+    expect(report).not.toContain("## Failure Details\n\n```\n");
+  });
+
+  it("uses a fence longer than a run of four backticks", () => {
+    const errorMsg =
+      "fixture:\n````\n# injected heading\n<div>injected html</div>\n````";
+    const report = generateFailureReport(errorMsg);
+
+    expect(report).toContain(
+      "## Failure Details\n\n`````\n" + errorMsg + "\n`````",
+    );
+  });
+
+  it("normalizes CRLF and CR line endings in error messages", () => {
+    const report = generateFailureReport("first\r\nsecond\rthird");
+
+    expect(report).toContain("```\nfirst\nsecond\nthird\n```");
+    expect(report).not.toContain("\r");
   });
 });

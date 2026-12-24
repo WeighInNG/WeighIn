@@ -1,0 +1,30 @@
+{
+  "contracts": [
+    {
+      "id": "sample-contract",
+      "wasm_path": "examples/sample-contract/target/wasm32v1-none/release/sample_contract.wasm",
+      "invocations": [
+        {
+          "id": "increment",
+          "function_name": "increment",
+          "args": []
+        },
+        {
+          "id": "get_count",
+          "function_name": "get_count",
+          "args": []
+        },
+        {
+          "id": "compute_fibonacci",
+          "function_name": "compute_fibonacci",
+          "args": [
+            {
+              "type": "u32",
+              "value": 25
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

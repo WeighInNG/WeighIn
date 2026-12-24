@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { z } from "zod/v4";
-import { METRIC_KEYS } from "./diff";
+import { METRIC_KEYS, type MetricKey } from "./diff";
 import { parsePercentageLimit } from "./percentage";
 
 // ---------------------------------------------------------------------------
@@ -40,20 +40,34 @@ export const GlobalThresholdsSchema = z
   })
   .strict();
 
-export const GlobalLimitsSchema = z.partialRecord(
-  z.enum(METRIC_KEYS),
-  PercentageSchema,
-);
+// Helper to normalize metric keys to lowercase during parsing
+function normalizeMetricKeys<T>(schema: z.ZodType<T>) {
+  return z
+    .record(z.string(), schema)
+    .transform((obj): Partial<Record<MetricKey, T>> => {
+      const normalized: Record<string, T> = {};
+      for (const [key, value] of Object.entries(obj)) {
+        normalized[key.toLowerCase()] = value;
+      }
+      return normalized as Partial<Record<MetricKey, T>>;
+    })
+    .refine(
+      (obj): obj is Partial<Record<MetricKey, T>> => {
+        return Object.keys(obj).every((key) =>
+          METRIC_KEYS.includes(key as MetricKey),
+        );
+      },
+      {
+        message: "Invalid metric key",
+      },
+    );
+}
 
-export const FunctionLimitsSchema = z.partialRecord(
-  z.enum(METRIC_KEYS),
-  PercentageSchema,
-);
+export const GlobalLimitsSchema = normalizeMetricKeys(PercentageSchema);
 
-export const FunctionThresholdsSchema = z.partialRecord(
-  z.enum(METRIC_KEYS),
-  RuleValueSchema,
-);
+export const FunctionLimitsSchema = normalizeMetricKeys(PercentageSchema);
+
+export const FunctionThresholdsSchema = normalizeMetricKeys(RuleValueSchema);
 
 export const BenchmarkSelectorSchema = z
   .object({
