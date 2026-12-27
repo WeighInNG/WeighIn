@@ -95,6 +95,9 @@ Options:
   --config <path>       TOML configuration for threshold evaluation (default: weighin.toml)
   --base-fixtures <path> Compare HEAD fixtures with a local BASE fixture set
   --fixtures <path>     Fixtures file to measure (alternative to the positional argument)
+  --config <path>       WeighIn configuration file (default: weighin.toml)
+  --base-fixtures <path>
+                        Compare the HEAD fixtures with a local BASE fixture set
   --rpc-url <url>       Standalone Stellar RPC endpoint (default: ${DEFAULT_RPC_URL})
   --deployment-timeout-seconds <n>
                         Per-transaction deployment confirmation deadline (${DEFAULT_DEPLOYMENT_TIMEOUT_SECONDS}s default; 1-600)
