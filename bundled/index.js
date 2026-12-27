@@ -71281,6 +71281,13 @@ function toScVal(arg) {
     case "bytes": {
       if (typeof val !== "string")
         throw new Error("Invalid value for bytes: must be valid hex");
+      if (val.startsWith("base64:")) {
+        const encoded2 = val.slice("base64:".length);
+        const bytes = Buffer.from(encoded2, "base64");
+        if (bytes.toString("base64") !== encoded2)
+          throw new Error("Invalid value for bytes: must be valid base64");
+        return types.ScVal.scvBytes(bytes);
+      }
       if (!/^[0-9a-fA-F]*$/.test(val))
         throw new Error("Invalid value for bytes: must be valid hex");
       if (val.length % 2 !== 0)
@@ -72049,6 +72056,17 @@ async function runMeasurement(fixturesPathOrOptions, gitCommit, sdkVersion, rpcU
   }
   if (opts.minTtlLedgers !== void 0) {
     assertValidMinTtl(opts.minTtlLedgers);
+  }
+  if (opts.rpcUrl !== void 0) {
+    const message = "Invalid RPC URL: must start with http:// or https://";
+    try {
+      new URL(opts.rpcUrl);
+    } catch {
+      throw new Error(message);
+    }
+    if (!/^https?:\/\//i.test(opts.rpcUrl)) {
+      throw new Error(message);
+    }
   }
   const lease = await acquireDeployerKey(opts.keyFile);
   try {
